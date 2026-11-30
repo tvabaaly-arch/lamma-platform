@@ -9,6 +9,9 @@ export const merchantStatus = pgEnum('merchant_status', ['active', 'pending', 's
 export const subOrderStatus = pgEnum('sub_order_status', ['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled'])
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'expired'])
 export const applicationStatus = pgEnum('application_status', ['pending', 'approved', 'rejected'])
+/** Platform admin roles (granular permissions live in src/lib/permissions.ts). */
+export const adminRole = pgEnum('admin_role', ['super', 'ops', 'finance', 'catalog', 'support'])
+export const staffRole = pgEnum('merchant_staff_role', ['owner', 'manager', 'catalog', 'fulfilment', 'finance'])
 
 /** Human-friendly order numbers: LM-248001, LM-248002 … */
 export const orderNumberSeq = pgSequence('order_number_seq', { startWith: 248001 })
@@ -50,6 +53,8 @@ export const users = pgTable('users', {
   name: text('name'),
   email: text('email'),
   role: userRole('role').notNull().default('customer'),
+  /** Only for role = admin. */
+  adminRole: adminRole('admin_role'),
   merchantId: text('merchant_id').references(() => merchants.id, { onDelete: 'set null' }),
   lang: text('lang').notNull().default('ar'),
   isDemo: boolean('is_demo').notNull().default(false),
@@ -256,3 +261,29 @@ export const merchantApplications = pgTable('merchant_applications', {
   createdAt: created(),
   reviewedAt: ts('reviewed_at'),
 })
+
+/** People who work for a store, with their role. A user belongs to at most one store. */
+export const merchantStaff = pgTable('merchant_staff', {
+  id: serial('id').primaryKey(),
+  merchantId: text('merchant_id').notNull().references(() => merchants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  role: staffRole('role').notNull(),
+  invitedBy: uuid('invited_by'),
+  createdAt: created(),
+}, (t) => [uniqueIndex('merchant_staff_user_uq').on(t.userId), index('merchant_staff_merchant_idx').on(t.merchantId)])
+
+/** Append-only record of privileged actions (who did what to which record, before/after). */
+export const auditEvents = pgTable('audit_events', {
+  id: serial('id').primaryKey(),
+  actorUserId: uuid('actor_user_id'),
+  actorRole: text('actor_role'),
+  merchantId: text('merchant_id'),
+  action: text('action').notNull(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  before: jsonb('before'),
+  after: jsonb('after'),
+  ip: text('ip'),
+  userAgent: text('user_agent'),
+  createdAt: created(),
+}, (t) => [index('audit_entity_idx').on(t.entityType, t.entityId), index('audit_actor_idx').on(t.actorUserId), index('audit_created_idx').on(t.createdAt)])

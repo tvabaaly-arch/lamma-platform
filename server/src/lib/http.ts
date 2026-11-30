@@ -7,8 +7,37 @@ import path from 'node:path'
 import { E, validationError } from './errors'
 import { verifyAccessToken, type Claims, type Role } from './jwt'
 import { hit } from './rate-limit'
+import { eq } from 'drizzle-orm'
+import { db, schema } from '../db/client'
+import { ADMIN_AS_STORE, adminCan, staffCan, type AdminPermission, type AdminRole, type StaffPermission, type StaffRole } from './permissions'
 
-export type AppEnv = { Variables: { user?: Claims; merchantId?: string } }
+export type AppEnv = { Variables: { user?: Claims; merchantId?: string; adminRole?: AdminRole | null; staffRole?: StaffRole | null } }
+
+async function loadAdminRole(userId: string) {
+  const [u] = await db.select({ role: schema.users.role, adminRole: schema.users.adminRole }).from(schema.users).where(eq(schema.users.id, userId))
+  return u?.role === 'admin' ? u.adminRole : null
+}
+
+/** Platform admin with a specific permission (role read from the database on every request). */
+export const requireAdmin = (perm: AdminPermission) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const u = c.get('user')
+    if (!u) throw E.unauthorized()
+    if (u.role !== 'admin') throw E.forbidden()
+    const role = await loadAdminRole(u.sub)
+    if (!adminCan(role, perm)) throw E.forbidden()
+    c.set('adminRole', role)
+    await next()
+  })
+
+/** Store permission check — use after requireMerchant. Admins acting as a store need the matching admin permission. */
+export const can = (perm: StaffPermission) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const u = c.get('user')!
+    const ok = u.role === 'admin' ? adminCan(c.get('adminRole'), ADMIN_AS_STORE[perm]) : staffCan(c.get('staffRole'), perm)
+    if (!ok) throw E.forbidden()
+    await next()
+  })
 
 /** Reads `Authorization: Bearer …` (or `?access_token=` for EventSource streams). */
 export const readAuth = createMiddleware<AppEnv>(async (c, next) => {
@@ -37,9 +66,20 @@ export const requireMerchant = createMiddleware<AppEnv>(async (c, next) => {
   const u = c.get('user')
   if (!u) throw E.unauthorized()
   let mid: string | undefined
-  if (u.role === 'merchant' && u.mid) mid = u.mid
-  else if (u.role === 'admin') mid = c.req.header('x-merchant-id') ?? c.req.query('merchantId')
-  if (!mid) throw u.role === 'admin' ? E.badRequest('merchant_required', 'حدد المتجر', 'Pass X-Merchant-Id to act as a store') : E.forbidden()
+  if (u.role === 'merchant') {
+    // The staff table is authoritative: removing someone from a store takes effect immediately.
+    const [st] = await db.select().from(schema.merchantStaff).where(eq(schema.merchantStaff.userId, u.sub))
+    if (!st) throw E.forbidden()
+    mid = st.merchantId
+    c.set('staffRole', st.role)
+  } else if (u.role === 'admin') {
+    const role = await loadAdminRole(u.sub)
+    if (!role) throw E.forbidden()
+    c.set('adminRole', role)
+    mid = c.req.header('x-merchant-id') ?? c.req.query('merchantId')
+    if (!mid) throw E.badRequest('merchant_required', 'حدد المتجر', 'Pass X-Merchant-Id to act as a store')
+  }
+  if (!mid) throw E.forbidden()
   c.set('merchantId', mid)
   await next()
 })

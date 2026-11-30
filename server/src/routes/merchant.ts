@@ -1,9 +1,13 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { db, schema } from '../db/client'
-import { type AppEnv, v, requireMerchant, userOf } from '../lib/http'
-import { zCategory, zCity, zOccasion, zRecipient, zAge, zInterest, zL } from '../lib/schemas'
+import { type AppEnv, v, requireMerchant, can, userOf } from '../lib/http'
+import { audit } from '../lib/audit'
+import { zCategory, zCity, zOccasion, zRecipient, zAge, zInterest, zL, zPhone } from '../lib/schemas'
+import { localPhone } from '../lib/phone'
+
+const zStaffRole = z.enum(['owner', 'manager', 'catalog', 'fulfilment', 'finance'])
 import { E } from '../lib/errors'
 import { toHalalas } from '../lib/money'
 import { randomToken } from '../lib/crypto'
@@ -75,15 +79,16 @@ async function catalogChanged() {
 export const merchantRoutes = new Hono<AppEnv>()
   .use(requireMerchant)
 
-  .get('/me', async (c) => {
+  .get('/me', can('profile.read'), async (c) => {
     const [m] = await db.select().from(schema.merchants).where(eq(schema.merchants.id, mid(c)))
     if (!m) throw E.notFound('merchant')
     return c.json({
       merchant: { ...rowToMerchant(m), status: m.status, isPlaceholder: m.isPlaceholder, contactPhone: m.contactPhone, contactEmail: m.contactEmail, crNumber: m.crNumber },
+      myRole: c.get('staffRole') ?? (c.get('adminRole') ? `admin:${c.get('adminRole')}` : null),
       stats: await salesStats(30, m.id),
     })
   })
-  .patch('/me', v('json', z.object({
+  .patch('/me', can('profile.manage'), v('json', z.object({
     tagline: zL.optional(), about: zL.optional(), prepTime: zL.optional(), cities: z.array(zCity).min(1).optional(),
     contactPhone: z.string().max(20).optional(), contactEmail: z.string().email().max(120).optional(),
   })), async (c) => {
@@ -96,12 +101,13 @@ export const merchantRoutes = new Hono<AppEnv>()
     if (b.contactPhone !== undefined) set.contactPhone = b.contactPhone
     if (b.contactEmail !== undefined) set.contactEmail = b.contactEmail
     const [m] = await db.update(schema.merchants).set(set).where(eq(schema.merchants.id, mid(c))).returning()
+    await audit(c, { action: 'store.profile_update', entityType: 'merchant', entityId: mid(c), after: b })
     await catalogChanged()
     return c.json({ merchant: rowToMerchant(m) })
   })
 
   /* ---- orders ---- */
-  .get('/orders', v('query', z.object({
+  .get('/orders', can('orders.read'), v('query', z.object({
     status: z.enum(['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled', 'open']).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(100),
   })), async (c) => {
@@ -114,31 +120,32 @@ export const merchantRoutes = new Hono<AppEnv>()
       .where(and(...where)).orderBy(desc(schema.orders.createdAt)).limit(limit)
     return c.json({ items: await orders.loadOrders(ids.map((r) => r.id), 'merchant', mid(c)) })
   })
-  .get('/orders/:id', async (c) => {
+  .get('/orders/:id', can('orders.read'), async (c) => {
     const o = await orders.loadOrder(c.req.param('id'), 'merchant', mid(c))
     if (!o || !Object.keys(o.sub).length) throw E.notFound('order')
     return c.json({ order: o })
   })
-  .post('/orders/:id/status', v('json', z.object({
+  .post('/orders/:id/status', can('orders.fulfil'), v('json', z.object({
     to: z.enum(['accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected']).optional(),
     note: z.string().trim().max(300).optional(),
   })), async (c) => {
     const { to, note } = c.req.valid('json')
     const id = c.req.param('id')
     const r = await orders.setSubStatus(id, mid(c), to, userOf(c).sub, { note })
+    if (r.changed) await audit(c, { action: 'order.status', entityType: 'order', entityId: id, after: { status: r.status, note: note ?? null } })
     return c.json({ ...r, order: await orders.loadOrder(id, 'merchant', mid(c)) })
   })
-  .get('/stream', (c) => {
+  .get('/stream', can('orders.read'), (c) => {
     const m = mid(c)
     return sse(c, (e) => (e.type === 'order.status' && e.merchantId === m) || ((e.type === 'order.paid' || e.type === 'order.cancelled') && e.merchantIds.includes(m)))
   })
 
   /* ---- products ---- */
-  .get('/products', async (c) => {
+  .get('/products', can('products.read'), async (c) => {
     const rows = await db.select().from(schema.products).where(and(eq(schema.products.merchantId, mid(c)), eq(schema.products.hidden, false))).orderBy(desc(schema.products.createdAt))
     return c.json({ items: rows.map((r) => ({ ...publicProduct(rowToProduct(r)), active: r.active })) })
   })
-  .post('/products', v('json', zProductInput), async (c) => {
+  .post('/products', can('products.manage'), v('json', zProductInput), async (c) => {
     const b = c.req.valid('json')
     const id = `p_${randomToken(8).toLowerCase().replace(/[^a-z0-9]/g, '')}`
     const vals = productValues(b)
@@ -146,26 +153,84 @@ export const merchantRoutes = new Hono<AppEnv>()
       ...vals, id, merchantId: mid(c), art: vals.art ?? { k: 'giftbox', c: 0 },
       nameAr: b.name.ar, nameEn: b.name.en, category: b.category, priceHalalas: toHalalas(b.price), stock: b.stock,
     } as typeof schema.products.$inferInsert).returning()
+    await audit(c, { action: 'product.create', entityType: 'product', entityId: id, after: { name: b.name, price: b.price, stock: b.stock } })
     await catalogChanged()
     return c.json({ product: { ...publicProduct(rowToProduct(row)), active: row.active } }, 201)
   })
-  .patch('/products/:id', v('json', zProductInput.partial()), async (c) => {
+  .patch('/products/:id', can('products.manage'), v('json', zProductInput.partial()), async (c) => {
     const id = c.req.param('id')
     const [cur] = await db.select().from(schema.products).where(and(eq(schema.products.id, id), eq(schema.products.merchantId, mid(c))))
     if (!cur) throw E.notFound('product')
-    const [row] = await db.update(schema.products).set({ ...productValues(c.req.valid('json'), cur.art), updatedAt: new Date() }).where(eq(schema.products.id, id)).returning()
+    const body = c.req.valid('json')
+    const [row] = await db.update(schema.products).set({ ...productValues(body, cur.art), updatedAt: new Date() }).where(eq(schema.products.id, id)).returning()
+    const keys = Object.keys(body) as (keyof typeof body)[]
+    const snap = (r: typeof cur) => ({ price: r.priceHalalas / 100, stock: r.stock, active: r.active })
+    await audit(c, { action: 'product.update', entityType: 'product', entityId: id, before: snap(cur), after: { ...snap(row), fields: keys } })
     await catalogChanged()
     return c.json({ product: { ...publicProduct(rowToProduct(row)), active: row.active } })
   })
-  .delete('/products/:id', async (c) => {
+  .delete('/products/:id', can('products.manage'), async (c) => {
     const r = await db.update(schema.products).set({ active: false, updatedAt: new Date() })
       .where(and(eq(schema.products.id, c.req.param('id')), eq(schema.products.merchantId, mid(c)))).returning({ id: schema.products.id })
     if (!r.length) throw E.notFound('product')
+    await audit(c, { action: 'product.archive', entityType: 'product', entityId: c.req.param('id') })
     await catalogChanged()
     return c.json({ ok: true, archived: true })
   })
 
   /* ---- stats ---- */
-  .get('/stats', v('query', z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })), async (c) => {
+  .get('/stats', can('stats.read'), v('query', z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })), async (c) => {
     return c.json(await salesStats(c.req.valid('query').days, mid(c)))
+  })
+
+  /* ---- staff (who works for this store, and in which role) ---- */
+  .get('/staff', can('staff.read'), async (c) => {
+    const rows = await db.select({ userId: schema.merchantStaff.userId, role: schema.merchantStaff.role, createdAt: schema.merchantStaff.createdAt, name: schema.users.name, phone: schema.users.phone })
+      .from(schema.merchantStaff).innerJoin(schema.users, eq(schema.users.id, schema.merchantStaff.userId))
+      .where(eq(schema.merchantStaff.merchantId, mid(c))).orderBy(schema.merchantStaff.createdAt)
+    return c.json({ items: rows.map((r) => ({ ...r, phone: localPhone(r.phone), createdAt: r.createdAt.getTime() })) })
+  })
+  .post('/staff', can('staff.manage'), v('json', z.object({ phone: zPhone, name: z.string().trim().min(2).max(60).optional(), role: zStaffRole })), async (c) => {
+    const { phone, name, role } = c.req.valid('json')
+    const userId = await db.transaction(async (tx) => {
+      let [u] = await tx.select().from(schema.users).where(eq(schema.users.phone, phone))
+      if (u && (u.role === 'admin' || (u.role === 'merchant' && u.merchantId !== mid(c))))
+        throw E.conflict('user_unavailable', 'هذا الرقم مرتبط بحساب آخر', 'This number already belongs to another store or an admin')
+      if (u?.role === 'merchant') throw E.conflict('already_staff', 'هذا الشخص ضمن فريق المتجر', 'Already on this store\'s team')
+      if (!u) [u] = await tx.insert(schema.users).values({ phone, name: name ?? null, role: 'merchant', merchantId: mid(c) }).returning()
+      else await tx.update(schema.users).set({ role: 'merchant', merchantId: mid(c), ...(name && !u.name ? { name } : {}) }).where(eq(schema.users.id, u.id))
+      await tx.insert(schema.merchantStaff).values({ merchantId: mid(c), userId: u.id, role, invitedBy: userOf(c).sub })
+      await audit(c, { action: 'staff.add', entityType: 'user', entityId: u.id, after: { role } }, tx)
+      return u.id
+    })
+    return c.json({ userId, role }, 201)
+  })
+  .patch('/staff/:userId', can('staff.manage'), v('json', z.object({ role: zStaffRole })), async (c) => {
+    const userId = c.req.param('userId')
+    const { role } = c.req.valid('json')
+    await db.transaction(async (tx) => {
+      const team = await tx.select().from(schema.merchantStaff).where(eq(schema.merchantStaff.merchantId, mid(c))).for('update')
+      const member = team.find((m) => m.userId === userId)
+      if (!member) throw E.notFound('staff member')
+      if (member.role === 'owner' && role !== 'owner' && team.filter((m) => m.role === 'owner').length === 1)
+        throw E.conflict('last_owner', 'لا بد من مالك واحد على الأقل', 'A store needs at least one owner')
+      await tx.update(schema.merchantStaff).set({ role }).where(eq(schema.merchantStaff.id, member.id))
+      await audit(c, { action: 'staff.role', entityType: 'user', entityId: userId, before: { role: member.role }, after: { role } }, tx)
+    })
+    return c.json({ userId, role })
+  })
+  .delete('/staff/:userId', can('staff.manage'), async (c) => {
+    const userId = c.req.param('userId')
+    await db.transaction(async (tx) => {
+      const team = await tx.select().from(schema.merchantStaff).where(eq(schema.merchantStaff.merchantId, mid(c))).for('update')
+      const member = team.find((m) => m.userId === userId)
+      if (!member) throw E.notFound('staff member')
+      if (member.role === 'owner' && team.filter((m) => m.role === 'owner').length === 1)
+        throw E.conflict('last_owner', 'لا بد من مالك واحد على الأقل', 'A store needs at least one owner')
+      await tx.delete(schema.merchantStaff).where(eq(schema.merchantStaff.id, member.id))
+      await tx.update(schema.users).set({ role: 'customer', merchantId: null }).where(eq(schema.users.id, userId))
+      await tx.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(and(eq(schema.refreshTokens.userId, userId), isNull(schema.refreshTokens.revokedAt)))
+      await audit(c, { action: 'staff.remove', entityType: 'user', entityId: userId, before: { role: member.role } }, tx)
+    })
+    return c.json({ ok: true })
   })

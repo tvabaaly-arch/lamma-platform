@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import { db, schema } from '../db/client'
-import { type AppEnv, v, requireAuth, userOf } from '../lib/http'
+import { type AppEnv, v, requireAuth, requireAdmin, userOf } from '../lib/http'
+import { audit } from '../lib/audit'
 import { E } from '../lib/errors'
 import { toHalalas, toSar } from '../lib/money'
 import { localPhone } from '../lib/phone'
@@ -34,30 +35,33 @@ const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]
 export const adminRoutes = new Hono<AppEnv>()
   .use(requireAuth('admin'))
 
-  .get('/stats', v('query', z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })), async (c) => {
+  .get('/stats', requireAdmin('stats.read'), v('query', z.object({ days: z.coerce.number().int().min(1).max(365).default(30) })), async (c) => {
     return c.json(await adminStats(c.req.valid('query').days))
   })
 
   /* ---- merchants ---- */
-  .get('/merchants', v('query', z.object({ status: z.enum(['active', 'pending', 'suspended']).optional(), placeholder: z.enum(['true', 'false']).optional() })), async (c) => {
+  .get('/merchants', requireAdmin('merchants.read'), v('query', z.object({ status: z.enum(['active', 'pending', 'suspended']).optional(), placeholder: z.enum(['true', 'false']).optional() })), async (c) => {
     const { status, placeholder } = c.req.valid('query')
     let items = await merchantAdminView()
     if (status) items = items.filter((m) => m.status === status)
     if (placeholder) items = items.filter((m) => m.isPlaceholder === (placeholder === 'true'))
     return c.json({ items })
   })
-  .patch('/merchants/:id', v('json', z.object({
+  .patch('/merchants/:id', requireAdmin('merchants.manage'), v('json', z.object({
     status: z.enum(['active', 'pending', 'suspended']).optional(),
     commission: z.number().min(0).max(0.5).optional(),
     isPlaceholder: z.boolean().optional(),
   })), async (c) => {
-    const r = await db.update(schema.merchants).set({ ...c.req.valid('json'), updatedAt: new Date() }).where(eq(schema.merchants.id, c.req.param('id'))).returning({ id: schema.merchants.id })
-    if (!r.length) throw E.notFound('merchant')
+    const id = c.req.param('id')
+    const [before] = await db.select({ status: schema.merchants.status, commission: schema.merchants.commission, isPlaceholder: schema.merchants.isPlaceholder }).from(schema.merchants).where(eq(schema.merchants.id, id))
+    if (!before) throw E.notFound('merchant')
+    const r = await db.update(schema.merchants).set({ ...c.req.valid('json'), updatedAt: new Date() }).where(eq(schema.merchants.id, id)).returning({ id: schema.merchants.id })
+    await audit(c, { action: 'merchant.update', entityType: 'merchant', entityId: id, merchantId: id, before, after: c.req.valid('json') })
     await catalogChanged()
     return c.json({ merchant: (await merchantAdminView([r[0].id]))[0] })
   })
   /** E.g. hide every temporary demo merchant once real merchants are live: { status: "suspended", placeholdersOnly: true }. */
-  .post('/merchants/bulk-status', v('json', z.object({
+  .post('/merchants/bulk-status', requireAdmin('merchants.manage'), v('json', z.object({
     status: z.enum(['active', 'pending', 'suspended']),
     ids: z.array(z.string()).max(500).optional(),
     placeholdersOnly: z.boolean().optional(),
@@ -65,17 +69,18 @@ export const adminRoutes = new Hono<AppEnv>()
     const { status, ids, placeholdersOnly } = c.req.valid('json')
     const where = [ids?.length ? inArray(schema.merchants.id, ids) : undefined, placeholdersOnly ? eq(schema.merchants.isPlaceholder, true) : undefined].filter(Boolean)
     const r = await db.update(schema.merchants).set({ status, updatedAt: new Date() }).where(and(...where)).returning({ id: schema.merchants.id })
+    await audit(c, { action: 'merchant.bulk_status', entityType: 'merchant', entityId: r.map((x) => x.id).join(',') || '-', after: { status, placeholdersOnly: !!placeholdersOnly, count: r.length } })
     await catalogChanged()
     return c.json({ updated: r.map((x) => x.id) })
   })
 
   /* ---- merchant applications ---- */
-  .get('/applications', v('query', z.object({ status: z.enum(['pending', 'approved', 'rejected']).optional() })), async (c) => {
+  .get('/applications', requireAdmin('applications.review'), v('query', z.object({ status: z.enum(['pending', 'approved', 'rejected']).optional() })), async (c) => {
     const { status } = c.req.valid('query')
     const rows = await db.select().from(schema.merchantApplications).where(status ? eq(schema.merchantApplications.status, status) : undefined).orderBy(desc(schema.merchantApplications.createdAt))
     return c.json({ items: rows.map((a) => ({ ...a, phone: localPhone(a.phone) })) })
   })
-  .post('/applications/:id/approve', v('json', z.object({ commission: z.number().min(0).max(0.5).default(0.15), merchantId: z.string().regex(/^[a-z0-9-]{2,32}$/).optional() })), async (c) => {
+  .post('/applications/:id/approve', requireAdmin('applications.review'), v('json', z.object({ commission: z.number().min(0).max(0.5).default(0.15), merchantId: z.string().regex(/^[a-z0-9-]{2,32}$/).optional() })), async (c) => {
     const { commission, merchantId } = c.req.valid('json')
     const id = c.req.param('id')
     if (!z.string().uuid().safeParse(id).success) throw E.notFound('application')
@@ -93,24 +98,27 @@ export const adminRoutes = new Hono<AppEnv>()
         contactPhone: a.phone, contactEmail: a.email, crNumber: a.crNumber, prepTimeAr: '٢٤ ساعة', prepTimeEn: '24 hours',
       })
       await tx.update(schema.merchantApplications).set({ status: 'approved', merchantId: mid, reviewedAt: new Date() }).where(eq(schema.merchantApplications.id, a.id))
-      await tx.update(schema.users).set({ role: 'merchant', merchantId: mid }).where(and(eq(schema.users.id, a.userId), sql`${schema.users.role} <> 'admin'`))
+      const promoted = await tx.update(schema.users).set({ role: 'merchant', merchantId: mid }).where(and(eq(schema.users.id, a.userId), sql`${schema.users.role} <> 'admin'`)).returning({ id: schema.users.id })
+      if (promoted.length) await tx.insert(schema.merchantStaff).values({ merchantId: mid, userId: a.userId, role: 'owner' }).onConflictDoUpdate({ target: schema.merchantStaff.userId, set: { merchantId: mid, role: 'owner' } })
       return { mid, a }
     })
+    await audit(c, { action: 'application.approve', entityType: 'merchant_application', entityId: id, merchantId: result.mid, after: { merchantId: result.mid, commission } })
     await catalogChanged()
     onMerchantApproved({ email: result.a.email, storeNameAr: result.a.storeNameAr, contactName: result.a.contactName }) // after commit
     return c.json({ merchant: (await merchantAdminView([result.mid]))[0] })
   })
-  .post('/applications/:id/reject', v('json', z.object({ note: z.string().trim().min(2).max(500) })), async (c) => {
+  .post('/applications/:id/reject', requireAdmin('applications.review'), v('json', z.object({ note: z.string().trim().min(2).max(500) })), async (c) => {
     const id = c.req.param('id')
     if (!z.string().uuid().safeParse(id).success) throw E.notFound('application')
     const r = await db.update(schema.merchantApplications).set({ status: 'rejected', reviewNote: c.req.valid('json').note, reviewedAt: new Date() })
       .where(and(eq(schema.merchantApplications.id, id), eq(schema.merchantApplications.status, 'pending'))).returning({ id: schema.merchantApplications.id })
     if (!r.length) throw E.notFound('application')
+    await audit(c, { action: 'application.reject', entityType: 'merchant_application', entityId: id, after: { note: c.req.valid('json').note } })
     return c.json({ ok: true })
   })
 
   /* ---- orders ---- */
-  .get('/orders', v('query', z.object({
+  .get('/orders', requireAdmin('orders.read'), v('query', z.object({
     payment: z.enum(['pending', 'paid', 'failed', 'refunded', 'expired']).optional(), merchant: z.string().optional(),
     q: z.string().trim().max(40).optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
   })), async (c) => {
@@ -123,25 +131,27 @@ export const adminRoutes = new Hono<AppEnv>()
     const ids = await db.select({ id: schema.orders.id }).from(schema.orders).where(where.length ? and(...where) : undefined).orderBy(desc(schema.orders.createdAt)).limit(limit)
     return c.json({ items: await orders.loadOrders(ids.map((r) => r.id), 'admin') })
   })
-  .post('/orders/:id/status', v('json', z.object({ merchantId: z.string(), to: z.enum(['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled']), note: z.string().max(300).optional() })), async (c) => {
+  .post('/orders/:id/status', requireAdmin('orders.manage'), v('json', z.object({ merchantId: z.string(), to: z.enum(['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled']), note: z.string().max(300).optional() })), async (c) => {
     const { merchantId, to, note } = c.req.valid('json')
     const r = await orders.setSubStatus(c.req.param('id'), merchantId, to, userOf(c).sub, { force: true, note })
+    await audit(c, { action: 'order.status_override', entityType: 'order', entityId: c.req.param('id'), merchantId, after: { to, note: note ?? null } })
     return c.json({ ...r, order: await orders.loadOrder(c.req.param('id'), 'admin') })
   })
-  .post('/orders/:id/cancel', async (c) => {
+  .post('/orders/:id/cancel', requireAdmin('orders.manage'), async (c) => {
     await orders.cancelOrder(c.req.param('id'), userOf(c).sub, { admin: true })
+    await audit(c, { action: 'order.cancel', entityType: 'order', entityId: c.req.param('id') })
     return c.json({ order: await orders.loadOrder(c.req.param('id'), 'admin') })
   })
 
   /* ---- users ---- */
-  .get('/users', v('query', z.object({ role: z.enum(['customer', 'merchant', 'admin']).optional(), q: z.string().trim().max(40).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) })), async (c) => {
+  .get('/users', requireAdmin('users.read'), v('query', z.object({ role: z.enum(['customer', 'merchant', 'admin']).optional(), q: z.string().trim().max(40).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) })), async (c) => {
     const { role, q, limit } = c.req.valid('query')
     const where = [role ? eq(schema.users.role, role) : undefined, q ? or(ilike(schema.users.name, `%${q}%`), ilike(schema.users.phone, `%${q.replace(/^0/, '')}%`)) : undefined].filter(Boolean)
     const rows = await db.select().from(schema.users).where(where.length ? and(...where) : undefined).orderBy(desc(schema.users.createdAt)).limit(limit)
     return c.json({ items: rows.map((u) => ({ ...publicUser(u), isDemo: u.isDemo, createdAt: u.createdAt.getTime(), lastLoginAt: u.lastLoginAt?.getTime() ?? null })) })
   })
-  .patch('/users/:id', v('json', z.object({ role: z.enum(['customer', 'merchant', 'admin']), merchantId: z.string().nullable().optional() })), async (c) => {
-    const { role, merchantId } = c.req.valid('json')
+  .patch('/users/:id', requireAdmin('users.manage'), v('json', z.object({ role: z.enum(['customer', 'merchant', 'admin']), merchantId: z.string().nullable().optional(), adminRole: z.enum(['super', 'ops', 'finance', 'catalog', 'support']).optional() })), async (c) => {
+    const { role, merchantId, adminRole } = c.req.valid('json')
     const id = c.req.param('id')
     if (!z.string().uuid().safeParse(id).success) throw E.notFound('user')
     if (id === userOf(c).sub && role !== 'admin') throw E.badRequest('self_demote', 'لا يمكنك إزالة صلاحيتك', "You can't remove your own admin role")
@@ -150,17 +160,25 @@ export const adminRoutes = new Hono<AppEnv>()
       const [m] = await db.select({ id: schema.merchants.id }).from(schema.merchants).where(eq(schema.merchants.id, merchantId))
       if (!m) throw E.notFound('merchant')
     }
-    const [u] = await db.update(schema.users).set({ role, merchantId: role === 'merchant' ? merchantId! : null }).where(eq(schema.users.id, id)).returning()
-    if (!u) throw E.notFound('user')
-    return c.json({ user: publicUser(u) })
+    const [before] = await db.select().from(schema.users).where(eq(schema.users.id, id))
+    if (!before) throw E.notFound('user')
+    const u = await db.transaction(async (tx) => {
+      const [u] = await tx.update(schema.users).set({ role, merchantId: role === 'merchant' ? merchantId! : null, adminRole: role === 'admin' ? adminRole ?? before.adminRole ?? 'support' : null }).where(eq(schema.users.id, id)).returning()
+      // keep store membership in step with the role
+      await tx.delete(schema.merchantStaff).where(eq(schema.merchantStaff.userId, id))
+      if (role === 'merchant') await tx.insert(schema.merchantStaff).values({ merchantId: merchantId!, userId: id, role: 'owner', invitedBy: userOf(c).sub })
+      await audit(c, { action: 'user.role', entityType: 'user', entityId: id, before: { role: before.role, adminRole: before.adminRole, merchantId: before.merchantId }, after: { role: u.role, adminRole: u.adminRole, merchantId: u.merchantId } }, tx)
+      return u
+    })
+    return c.json({ user: { ...publicUser(u), adminRole: u.adminRole } })
   })
 
   /* ---- promo codes ---- */
-  .get('/promos', async (c) => {
+  .get('/promos', requireAdmin('promos.manage'), async (c) => {
     const rows = await db.select().from(schema.promoCodes).orderBy(desc(schema.promoCodes.createdAt))
     return c.json({ items: rows.map((p) => ({ ...p, maxDiscount: p.maxDiscount == null ? null : toSar(p.maxDiscount), minSubtotal: toSar(p.minSubtotal) })) })
   })
-  .put('/promos/:code', v('json', z.object({
+  .put('/promos/:code', requireAdmin('promos.manage'), v('json', z.object({
     percent: z.number().int().min(1).max(90), maxDiscount: z.number().positive().nullable().default(null), minSubtotal: z.number().min(0).default(0),
     usageLimit: z.number().int().positive().nullable().default(null), active: z.boolean().default(true), expiresAt: z.string().datetime().nullable().default(null),
   })), async (c) => {
@@ -172,5 +190,22 @@ export const adminRoutes = new Hono<AppEnv>()
       usageLimit: b.usageLimit, active: b.active, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null,
     }
     const [p] = await db.insert(schema.promoCodes).values({ code, ...vals }).onConflictDoUpdate({ target: schema.promoCodes.code, set: vals }).returning()
+    await audit(c, { action: 'promo.upsert', entityType: 'promo_code', entityId: code, after: b })
     return c.json({ promo: { ...p, maxDiscount: p.maxDiscount == null ? null : toSar(p.maxDiscount), minSubtotal: toSar(p.minSubtotal) } })
+  })
+
+  /* ---- audit log ---- */
+  .get('/audit', requireAdmin('audit.read'), v('query', z.object({
+    entityType: z.string().max(40).optional(), entityId: z.string().max(200).optional(), actor: z.string().uuid().optional(),
+    action: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(500).default(100),
+  })), async (c) => {
+    const q = c.req.valid('query')
+    const where = [
+      q.entityType ? eq(schema.auditEvents.entityType, q.entityType) : undefined,
+      q.entityId ? eq(schema.auditEvents.entityId, q.entityId) : undefined,
+      q.actor ? eq(schema.auditEvents.actorUserId, q.actor) : undefined,
+      q.action ? eq(schema.auditEvents.action, q.action) : undefined,
+    ].filter(Boolean)
+    const rows = await db.select().from(schema.auditEvents).where(where.length ? and(...where) : undefined).orderBy(desc(schema.auditEvents.id)).limit(q.limit)
+    return c.json({ items: rows.map((r) => ({ ...r, createdAt: r.createdAt.getTime() })) })
   })

@@ -1,4 +1,13 @@
 import { z } from 'zod'
+import { existsSync } from 'node:fs'
+
+// Load server/.env (or $ENV_FILE) for local runs. Real environment variables always win, and tests never read it.
+const envFile = process.env.ENV_FILE ?? '.env'
+if (process.env.NODE_ENV !== 'test' && existsSync(envFile)) {
+  const before = { ...process.env }
+  process.loadEnvFile(envFile)
+  for (const [k, v] of Object.entries(before)) process.env[k] = v
+}
 
 const DEV_SECRET = 'lamma-development-secret-do-not-use-in-production'
 

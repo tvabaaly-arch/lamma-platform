@@ -17,6 +17,8 @@ import { riyadhToday, addDays } from '../lib/time'
 export const DEMO = {
   admin: { phone: '+966500000001', name: 'إدارة لمّة' },
   merchantPhone: (i: number) => `+9665000001${String(i + 1).padStart(2, '0')}`,
+  /** Store staff (fulfilment role) at Al Reem Florals. */
+  reemFulfilment: { phone: '+966500000201', name: 'منسق طلبات ورد الريم' },
   customers: [
     { phone: '+966550000101', name: 'نورة القحطاني' },
     { phone: '+966550000102', name: 'عبدالله العتيبي' },
@@ -72,10 +74,15 @@ export async function seed({ withOrders = true, log = true } = {}) {
     })))
   }
   await db.insert(schema.users).values([
-    { phone: DEMO.admin.phone, name: DEMO.admin.name, role: 'admin' as const, isDemo: true },
+    { phone: DEMO.admin.phone, name: DEMO.admin.name, role: 'admin' as const, adminRole: 'super' as const, isDemo: true },
     ...STATIC_MERCHANTS.map((m, i) => ({ phone: DEMO.merchantPhone(i), name: `فريق ${m.name.ar}`, role: 'merchant' as const, merchantId: m.id, isDemo: true })),
     ...DEMO.customers.map((c) => ({ ...c, isDemo: true })),
   ])
+  // Every store user is the store's owner; one extra fulfilment staff member shows the staff roles.
+  const storeUsers = await db.select({ id: schema.users.id, merchantId: schema.users.merchantId }).from(schema.users).where(eq(schema.users.role, 'merchant'))
+  await db.insert(schema.merchantStaff).values(storeUsers.map((u) => ({ merchantId: u.merchantId!, userId: u.id, role: 'owner' as const })))
+  const [staff] = await db.insert(schema.users).values({ phone: DEMO.reemFulfilment.phone, name: DEMO.reemFulfilment.name, role: 'merchant', merchantId: 'reem', isDemo: true }).returning()
+  await db.insert(schema.merchantStaff).values({ merchantId: 'reem', userId: staff.id, role: 'fulfilment' })
   await db.insert(schema.promoCodes).values({ code: 'LAMMA10', percent: 10 })
   await refreshCatalog()
   if (withOrders) await seedOrders()

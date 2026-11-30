@@ -33,7 +33,21 @@ Cart and quote problems use these codes: `product_unavailable`, `invalid_variant
 | guest | Browse the catalogue, get quotes, use the gift engine, open tracking or surprise links that carry a token |
 | `customer` | Everything a guest can, plus cart, favourites, addresses, saved occasions, placing and paying for orders, cancelling an order before a store accepts it |
 | `merchant` | Their own store: profile, products, stock, orders and status updates, stats |
-| `admin` | Everything. Can also act as any store on `/merchant/*` by sending `X-Merchant-Id: <storeId>` |
+| `admin` | Platform staff with an **admin role** (`super`, `ops`, `finance`, `catalog`, `support`). Each admin endpoint requires a permission. Admins can act inside a store on `/merchant/*` by sending `X-Merchant-Id: <storeId>` (permission-checked) |
+
+**Store staff roles:** `owner`, `manager`, `catalog`, `fulfilment`, `finance`.
+
+- The role is read from the database on every request, so removing someone takes effect immediately.
+- The full permission matrix is in `server/src/lib/permissions.ts`.
+
+| Store permission | Roles |
+| --- | --- |
+| orders.read | owner, manager, fulfilment, finance |
+| orders.fulfil (status changes) | owner, manager, fulfilment |
+| products.manage, uploads | owner, manager, catalog |
+| stats.read | owner, manager, finance |
+| profile.manage | owner, manager |
+| staff.manage | owner |
 
 ---
 
@@ -147,6 +161,9 @@ Unpaid orders expire after `UNPAID_ORDER_TTL_MIN` (default 30 min), and their st
 | GET / POST | `/merchant/products` | POST `{ name, desc, category, extraCategories?, price, was?, stock, leadHours, occasions, recipients, ages?, interests?, variants?, personalize?, imageUrl?, badge?, active? }` |
 | PATCH | `/merchant/products/:id` | Any subset of the fields above (e.g. `{ price, stock, active }`) |
 | DELETE | `/merchant/products/:id` | Archives the product, which stays in order history |
+| GET | `/merchant/staff` | Team with roles (owner, manager) |
+| POST | `/merchant/staff` | `{ phone, name?, role }` (owner). Creates the account if needed. Fails if the number belongs to another store or to an admin |
+| PATCH / DELETE | `/merchant/staff/:userId` | Change role or remove (owner). A store always keeps at least one owner. Removal revokes the person's sessions |
 | GET | `/merchant/stats?days=30` | Gross, commission, delivery fees, payout, daily series, top products, by category |
 | POST | `/uploads` | `multipart/form-data` with `file` (JPG, PNG or WebP, up to 5 MB) → `{ url }` to use as `imageUrl` |
 
@@ -174,7 +191,8 @@ Once an admin approves, the applicant's next token refresh carries `role: "merch
 | POST | `/admin/orders/:id/status` | `{ merchantId, to, note? }` (override) |
 | POST | `/admin/orders/:id/cancel` | |
 | GET | `/admin/users?role=&q=` | |
-| PATCH | `/admin/users/:id` | `{ role, merchantId? }` |
+| PATCH | `/admin/users/:id` | `{ role, merchantId?, adminRole? }` (`users.manage`, super admin) |
+| GET | `/admin/audit?entityType=&entityId=&actor=&action=&limit=` | Audit log of privileged actions: actor, role, before/after, IP (`audit.read`) |
 | GET | `/admin/promos` | |
 | PUT | `/admin/promos/:code` | `{ percent, maxDiscount?, minSubtotal?, usageLimit?, active?, expiresAt? }` |
 
