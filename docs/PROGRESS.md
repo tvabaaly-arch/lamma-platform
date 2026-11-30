@@ -79,7 +79,7 @@ Pen test, Vite 6+ upgrade, accessibility audit, load test, observability, stagin
 
 ## Blockers / decisions needed from the owner
 
-2. **Hosting choice and budget** for staging and production (database, API, storage). Must account for PDPL rules on data location.
-3. **Payment provider** for the sandbox (for example Moyasar, HyperPay or Tap): create a merchant test account and share sandbox keys through the secure credential form.
-4. **SMS provider** (for example Unifonic), and a sender ID registration.
-5. **Legal and tax advisers** for `docs/COMPLIANCE.md` items 1–5.
+1. **Hosting choice and budget** for staging and production (database, API, storage). Must account for PDPL rules on data location.
+2. **Payment provider** for the sandbox (for example Moyasar, HyperPay or Tap): create a merchant test account and share sandbox keys through the secure credential form.
+3. **SMS provider** (for example Unifonic), and a sender ID registration.
+4. **Legal and tax advisers** for `docs/COMPLIANCE.md` items 1–5.
