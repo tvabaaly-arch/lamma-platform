@@ -7,7 +7,7 @@ import { useStore, orderStatus } from '../lib/store'
 import { ProductArt } from '../components/ProductArt'
 import { GreetingCard } from '../components/GreetingCard'
 import { Confetti } from '../components/Confetti'
-import { Logo } from '../components/Logo'
+import { Logo, LogoMark } from '../components/Logo'
 import { I } from '../components/Icons'
 import { Button, PatternBg } from '../components/ui'
 import { STATUS_LABEL } from './Order'
@@ -32,7 +32,7 @@ export default function Surprise() {
   }, [id, token, own])
   const order = own ?? shared ?? undefined
 
-  if (shared === undefined) return <div className="grid min-h-screen place-items-center bg-green"><Logo className="h-12 opacity-80" /></div>
+  if (shared === undefined) return <div className="grid min-h-screen place-items-center bg-green"><LogoMark className="h-20 w-20" spin onDark /></div>
   if (!order)
     return (
       <div className="grid min-h-screen place-items-center bg-cream-50 p-6 text-center">
@@ -72,14 +72,14 @@ export default function Surprise() {
                 className="relative mt-12 h-56 w-56 md:h-64 md:w-64"
               >
                 <svg viewBox="0 0 200 200" className="h-full w-full drop-shadow-2xl">
-                  <rect x="30" y="80" width="140" height="105" rx="10" fill="#F6EDE7" />
+                  <rect x="30" y="80" width="140" height="105" rx="10" fill="#FFF5EC" />
                   <rect x="30" y="80" width="30" height="105" fill="#000" opacity=".05" />
-                  <rect x="22" y="58" width="156" height="34" rx="8" fill="#F6EDE7" />
+                  <rect x="22" y="58" width="156" height="34" rx="8" fill="#FFF5EC" />
                   <rect x="22" y="82" width="156" height="10" fill="#000" opacity=".06" />
-                  <rect x="90" y="58" width="20" height="127" fill="#D4A373" />
-                  <path d="M100 58 C 60 15 40 60 96 60 M100 58 C 140 15 160 60 104 60" stroke="#D4A373" strokeWidth="12" fill="none" strokeLinecap="round" />
-                  <circle cx="100" cy="58" r="10" fill="#E89B9A" />
-                  <path d="M60 130 c 1.5 7 3 8.5 10 10 c -7 1.5 -8.5 3 -10 10 c -1.5 -7 -3 -8.5 -10 -10 c 7 -1.5 8.5 -3 10 -10Z" fill="#0F3D32" />
+                  <rect x="90" y="58" width="20" height="127" fill="#E1B15D" />
+                  <path d="M100 58 C 60 15 40 60 96 60 M100 58 C 140 15 160 60 104 60" stroke="#E1B15D" strokeWidth="12" fill="none" strokeLinecap="round" />
+                  <circle cx="100" cy="58" r="10" fill="#FF8F70" />
+                  <path d="M60 130 c 1.5 7 3 8.5 10 10 c -7 1.5 -8.5 3 -10 10 c -1.5 -7 -3 -8.5 -10 -10 c 7 -1.5 8.5 -3 10 -10Z" fill="#0F5A48" />
                 </svg>
               </motion.button>
               <p className="mt-6 flex items-center gap-2 text-sm text-cream/70"><I.sparkle size={16} className="text-gold" />{tx('اضغط على الهدية لفتحها', 'Tap the gift to open it')}</p>
@@ -87,7 +87,7 @@ export default function Surprise() {
           )}
           {stage === 1 && (
             <motion.div key="opening" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: [0.6, 1.3, 1], opacity: 1, rotate: [0, 180, 360] }} exit={{ opacity: 0 }} transition={{ duration: 1.4 }}>
-              <svg viewBox="-50 -50 100 100" className="h-40 w-40"><path d="M0 -45 C6 -12 12 -6 45 0 C12 6 6 12 0 45 C-6 12 -12 6 -45 0 C-12 -6 -6 -12 0 -45Z" fill="#D4A373" /></svg>
+              <svg viewBox="-50 -50 100 100" className="h-40 w-40"><path d="M0 -45 C6 -12 12 -6 45 0 C12 6 6 12 0 45 C-6 12 -12 6 -45 0 C-12 -6 -6 -12 0 -45Z" fill="#E1B15D" /></svg>
             </motion.div>
           )}
           {stage === 2 && (

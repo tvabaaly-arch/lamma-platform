@@ -6,7 +6,7 @@ export function Confetti({ count = 40, className = 'fixed inset-0 z-[90]' }: { c
   const reduce = useReducedMotion()
   const bits = useMemo(() => Array.from({ length: count }).map((_, i) => ({
     x: Math.random() * 100, d: 2.4 + Math.random() * 2.2, delay: Math.random() * 0.8, r: Math.random() * 720 - 360,
-    s: 8 + Math.random() * 12, kind: i % 3, c: ['#0F3D32', '#D4A373', '#E89B9A', '#8C5E3C'][i % 4], drift: Math.random() * 30 - 15,
+    s: 8 + Math.random() * 12, kind: i % 3, c: ['#0F5A48', '#E1B15D', '#FF8F70', '#8E5B4E'][i % 4], drift: Math.random() * 30 - 15,
   })), [count])
   if (reduce) return null
   return (

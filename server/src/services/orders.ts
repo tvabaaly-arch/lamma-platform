@@ -8,6 +8,7 @@ import { riyadhTime, riyadhToday, addDays } from '../lib/time'
 import { publish } from '../lib/events'
 import { payments } from '../providers/payments'
 import { config } from '../config'
+import { onOrderPaid, onStatusChanged } from './notify'
 import { SLOTS, STATUS_FLOW, DELIVERY_PER_MERCHANT, type StatusId } from '../../../src/lib/model'
 import { productFromCache, merchantFromCache, isListed, isMerchantActive, imagesOf, refreshCatalog } from './catalog'
 import type { CartItem, Party, CardData } from '../db/schema'
@@ -217,6 +218,7 @@ export async function payOrder(orderId: string, userId: string) {
     ...subs.map((s) => ({ orderId: o.id, merchantId: s.merchantId, status: 'placed', at: now })),
   ])
   await publish({ type: 'order.paid', orderId: o.id, merchantIds: subs.map((s) => s.merchantId), at: now.toISOString() })
+  void onOrderPaid(o.id)
   return { alreadyPaid: false }
 }
 
@@ -269,6 +271,7 @@ export async function setSubStatus(orderId: string, merchantId: string, to: SubS
   if (res.changed) {
     if (res.status === 'rejected' || res.status === 'cancelled') await refreshCatalog()
     await publish({ type: 'order.status', orderId, merchantId, status: res.status, at: (res.at ?? new Date()).toISOString() })
+    void onStatusChanged(orderId, merchantId, res.status)
   }
   return res
 }

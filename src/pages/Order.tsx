@@ -30,10 +30,10 @@ function Route({ idx }: { idx: number }) {
   return (
     <div className="relative h-40 overflow-hidden rounded-[28px] bg-green md:h-48">
       <svg viewBox="0 0 600 180" className="absolute inset-0 h-full w-full" preserveAspectRatio="none" aria-hidden>
-        <path id="route" d="M40 140 C 140 40 220 160 320 90 S 480 30 560 60" stroke="#F6EDE7" strokeOpacity=".25" strokeWidth="3" strokeDasharray="2 10" strokeLinecap="round" fill="none" />
-        <motion.path d="M40 140 C 140 40 220 160 320 90 S 480 30 560 60" stroke="#D4A373" strokeWidth="4" strokeLinecap="round" fill="none" initial={{ pathLength: 0 }} animate={{ pathLength: pct }} transition={{ duration: 1.4, ease: 'easeInOut' }} />
-        <circle cx="40" cy="140" r="8" fill="#D4A373" />
-        <g transform="translate(560 60)"><circle r="16" fill="#F6EDE7" /><path d="M0 -8 C1.2 -2.4 2.4 -1.2 8 0 C2.4 1.2 1.2 2.4 0 8 C-1.2 2.4 -2.4 1.2 -8 0 C-2.4 -1.2 -1.2 -2.4 0 -8Z" fill="#0F3D32" /></g>
+        <path id="route" d="M40 140 C 140 40 220 160 320 90 S 480 30 560 60" stroke="#FFF5EC" strokeOpacity=".25" strokeWidth="3" strokeDasharray="2 10" strokeLinecap="round" fill="none" />
+        <motion.path d="M40 140 C 140 40 220 160 320 90 S 480 30 560 60" stroke="#E1B15D" strokeWidth="4" strokeLinecap="round" fill="none" initial={{ pathLength: 0 }} animate={{ pathLength: pct }} transition={{ duration: 1.4, ease: 'easeInOut' }} />
+        <circle cx="40" cy="140" r="8" fill="#E1B15D" />
+        <g transform="translate(560 60)"><circle r="16" fill="#FFF5EC" /><path d="M0 -8 C1.2 -2.4 2.4 -1.2 8 0 C2.4 1.2 1.2 2.4 0 8 C-1.2 2.4 -2.4 1.2 -8 0 C-2.4 -1.2 -1.2 -2.4 0 -8Z" fill="#0F5A48" /></g>
       </svg>
       <motion.div className="absolute grid h-10 w-10 place-items-center rounded-full bg-gold text-green-950 shadow-glow" initial={false} animate={{ left: `calc(${6 + pct * 82}% - 20px)`, top: `${pct < 0.5 ? 70 - pct * 60 : 40 - (pct - 0.5) * 20}%` }} transition={{ duration: 1.4, ease: 'easeInOut' }}>
         <I.truck size={20} />

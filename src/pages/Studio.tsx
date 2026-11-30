@@ -258,7 +258,7 @@ export default function Studio() {
         {phase === 'thinking' && (
           <motion.section initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mx-auto mt-10 max-w-md px-4" aria-live="polite">
             <div className="rounded-[32px] bg-green p-6 text-cream-50 shadow-lift">
-              <div className="mb-4 flex items-center gap-3"><LogoMark className="h-8 w-8" spin /><span className="font-display text-lg">{tx('نجهّز اقتراحاتك…', 'Preparing your picks…')}</span></div>
+              <div className="mb-4 flex items-center gap-3"><LogoMark className="h-9 w-9" spin onDark /><span className="font-display text-lg">{tx('نجهّز اقتراحاتك…', 'Preparing your picks…')}</span></div>
               <ul className="space-y-2.5">
                 {thinkingSteps.map((s, i) => (
                   <motion.li key={i} initial={{ opacity: 0.3 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.42 }} className="flex items-center gap-2 text-sm text-cream/85">

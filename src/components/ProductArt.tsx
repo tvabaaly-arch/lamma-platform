@@ -8,14 +8,14 @@ import type { Art } from '../data/catalog'
 
 type Pal = { bg1: string; bg2: string; main: string; dark: string; accent: string; soft: string; set: string }
 export const PALS: Pal[] = [
-  { bg1: '#F3E9E1', bg2: '#E6D7C9', main: '#0F3D32', dark: '#0A2B23', accent: '#D4A373', soft: '#F6EDE7', set: '#E9DCCF' },
-  { bg1: '#FBEAE7', bg2: '#F3D3CF', main: '#E89B9A', dark: '#C9706F', accent: '#0F3D32', soft: '#FFF7F4', set: '#F1D9D3' },
-  { bg1: '#F8F1EA', bg2: '#ECDCCB', main: '#FBF6F1', dark: '#E2CDB8', accent: '#D4A373', soft: '#FFFFFF', set: '#EADBCC' },
-  { bg1: '#F7ECE6', bg2: '#EBD6CC', main: '#F2C3C2', dark: '#DA9C9B', accent: '#8C5E3C', soft: '#FFF5F2', set: '#EED9CF' },
-  { bg1: '#F1E5DA', bg2: '#DFC8B4', main: '#8C5E3C', dark: '#6E4528', accent: '#D4A373', soft: '#F6EDE7', set: '#E3D0BE' },
+  { bg1: '#F3E9E1', bg2: '#E6D7C9', main: '#0F5A48', dark: '#0A2B23', accent: '#E1B15D', soft: '#FFF5EC', set: '#E9DCCF' },
+  { bg1: '#FBEAE7', bg2: '#F3D3CF', main: '#FF8F70', dark: '#A44F38', accent: '#0F5A48', soft: '#FFF7F4', set: '#F1D9D3' },
+  { bg1: '#F8F1EA', bg2: '#ECDCCB', main: '#FBF6F1', dark: '#E2CDB8', accent: '#E1B15D', soft: '#FFFFFF', set: '#EADBCC' },
+  { bg1: '#F7ECE6', bg2: '#EBD6CC', main: '#FFC1B0', dark: '#DA9C9B', accent: '#8E5B4E', soft: '#FFF5F2', set: '#EED9CF' },
+  { bg1: '#F1E5DA', bg2: '#DFC8B4', main: '#8E5B4E', dark: '#6A443A', accent: '#E1B15D', soft: '#FFF5EC', set: '#E3D0BE' },
 ]
 
-const G = '#0F3D32', GOLD = '#D4A373', BLUSH = '#E89B9A', CREAM = '#F6EDE7', COCOA = '#8C5E3C'
+const G = '#0F5A48', GOLD = '#E1B15D', BLUSH = '#FF8F70', CREAM = '#FFF5EC', COCOA = '#8E5B4E'
 
 function Rose({ x, y, r, c, d }: { x: number; y: number; r: number; c: string; d: string }) {
   return (
@@ -28,7 +28,7 @@ function Rose({ x, y, r, c, d }: { x: number; y: number; r: number; c: string; d
     </g>
   )
 }
-function Leaf({ x, y, a, s = 1, c = '#2A6B5A' }: { x: number; y: number; a: number; s?: number; c?: string }) {
+function Leaf({ x, y, a, s = 1, c = '#52887B' }: { x: number; y: number; a: number; s?: number; c?: string }) {
   return (
     <g transform={`translate(${x} ${y}) rotate(${a}) scale(${s})`}>
       <path d="M0 0 C 14 -10 34 -10 48 0 C 34 10 14 10 0 0Z" fill={c} />
@@ -70,7 +70,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
       if (a.n === '1')
         return (
           <g>
-            <path d="M200 395 C 198 330 205 250 200 175" stroke="#2A6B5A" strokeWidth="5" fill="none" />
+            <path d="M200 395 C 198 330 205 250 200 175" stroke="#52887B" strokeWidth="5" fill="none" />
             <Leaf x={200} y={300} a={-35} s={0.9} />
             <Leaf x={200} y={265} a={200} s={0.8} />
             <Rose x={200} y={160} r={34} c="#C9545A" d="#8E2F36" />
@@ -79,7 +79,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
           </g>
         )
       const wrap = a.c === 0 ? G : a.c === 4 ? '#C9A27E' : a.c === 2 ? '#EADBC8' : '#F7E9DF'
-      const roses = a.c === 0 ? [CREAM, '#fff', CREAM, GOLD] : a.c === 4 ? ['#E9A47C', GOLD, '#F2C29B', BLUSH] : a.c === 2 ? ['#fff', CREAM, '#F4E7D8', GOLD] : a.c === 3 ? ['#C9545A', BLUSH, '#E07A7E', '#F2C3C2'] : [BLUSH, '#F2C3C2', CREAM, '#D9807F']
+      const roses = a.c === 0 ? [CREAM, '#fff', CREAM, GOLD] : a.c === 4 ? ['#E9A47C', GOLD, '#F2C29B', BLUSH] : a.c === 2 ? ['#fff', CREAM, '#F4E7D8', GOLD] : a.c === 3 ? ['#C9545A', BLUSH, '#E07A7E', '#FFC1B0'] : [BLUSH, '#FFC1B0', CREAM, '#D9807F']
       const pts: [number, number, number][] = [[200, 150, 30], [158, 172, 27], [242, 170, 28], [180, 205, 29], [224, 208, 30], [140, 214, 23], [262, 214, 24], [200, 238, 26], [170, 128, 20], [232, 126, 21]]
       return (
         <g>
@@ -98,7 +98,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
     }
     case 'rosebox': {
       const box = a.c === 0 ? G : a.c === 1 ? '#F3E3DC' : P.main
-      const roses = a.c === 0 ? ['#fff', CREAM, GOLD, '#F7F0E8'] : [BLUSH, '#D9807F', '#F2C3C2', '#E07A7E']
+      const roses = a.c === 0 ? ['#fff', CREAM, GOLD, '#F7F0E8'] : [BLUSH, '#D9807F', '#FFC1B0', '#E07A7E']
       const pts: [number, number][] = []
       for (let row = 0; row < 3; row++) for (let i = 0; i < 6 - row; i++) pts.push([200 - (5 - row) * 22 + i * 44 + (row % 2) * 0, 240 - row * 28])
       return (
@@ -114,7 +114,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
       )
     }
     case 'vase': {
-      const flowers = a.c === 1 ? [BLUSH, '#F2C3C2', CREAM, '#D9807F', '#fff'] : [CREAM, '#fff', GOLD, BLUSH, '#F2C3C2']
+      const flowers = a.c === 1 ? [BLUSH, '#FFC1B0', CREAM, '#D9807F', '#fff'] : [CREAM, '#fff', GOLD, BLUSH, '#FFC1B0']
       return (
         <g>
           {[[-150, 160, 230], [-30, 240, 235], [-100, 180, 170], [-70, 240, 160], [-120, 140, 200]].map(([ang, x, y], i) => <Leaf key={i} x={x} y={y} a={ang} s={1.1} />)}
@@ -125,7 +125,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
               <circle cx={x} cy={y} r={r * 0.25} fill={GOLD} opacity=".7" />
             </g>
           ))}
-          <path d="M160 250 C 140 300 150 380 175 405 L225 405 C 250 380 260 300 240 250Z" fill={a.c === 2 ? G : P.main === '#FBF6F1' ? '#E9DDD0' : '#F6EDE7'} />
+          <path d="M160 250 C 140 300 150 380 175 405 L225 405 C 250 380 260 300 240 250Z" fill={a.c === 2 ? G : P.main === '#FBF6F1' ? '#E9DDD0' : '#FFF5EC'} />
           {[0, 1, 2, 3].map((i) => <path key={i} d={`M${172 + i * 18} 255 C ${165 + i * 18} 320 ${170 + i * 18} 370 ${180 + i * 14} 404`} stroke="#000" strokeOpacity=".07" strokeWidth="3" fill="none" />)}
           <ellipse cx="200" cy="250" rx="40" ry="8" fill="#000" opacity=".12" />
         </g>
@@ -137,7 +137,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         return (
           <g>
             <ellipse cx="200" cy="330" rx="130" ry="36" fill="#E2C49C" />
-            <path d="M70 300 L70 330 A130 36 0 0 0 330 330 L330 300Z" fill="#D4A373" />
+            <path d="M70 300 L70 330 A130 36 0 0 0 330 330 L330 300Z" fill="#E1B15D" />
             <ellipse cx="200" cy="300" rx="130" ry="36" fill="#E9CFA9" />
             <ellipse cx="200" cy="298" rx="112" ry="28" fill="#F8E9C8" />
             {Array.from({ length: 14 }).map((_, i) => {
@@ -149,7 +149,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         )
       const tiers = a.k === 'drip' ? 1 : a.n === '3' ? 3 : a.n === '2' ? 2 : 1
       const col = a.c === 0 ? '#F7EFE6' : a.c === 4 ? '#5A3A26' : a.c === 3 ? '#B33A45' : a.c === 2 ? '#DDE6D6' : '#F6D9D6'
-      const drip = a.c === 4 ? '#3B2418' : a.c === 0 ? G : a.c === 3 ? '#F6EDE7' : a.c === 2 ? '#8DAF7C' : BLUSH
+      const drip = a.c === 4 ? '#3B2418' : a.c === 0 ? G : a.c === 3 ? '#FFF5EC' : a.c === 2 ? '#8DAF7C' : BLUSH
       const els = []
       let y = 390
       for (let i = 0; i < tiers; i++) {
@@ -202,7 +202,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
       )
     }
     case 'cupcakes': {
-      const tops = a.c === 4 ? ['#5A3A26', '#F6EDE7', '#D4A373', '#E89B9A', '#5A3A26'] : [BLUSH, CREAM, '#F2C3C2', GOLD, BLUSH]
+      const tops = a.c === 4 ? ['#5A3A26', '#FFF5EC', '#E1B15D', '#FF8F70', '#5A3A26'] : [BLUSH, CREAM, '#FFC1B0', GOLD, BLUSH]
       const pos: [number, number][] = [[150, 270], [250, 270], [100, 330], [200, 335], [300, 330]]
       return (
         <g>
@@ -222,7 +222,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
     }
     case 'pralines': {
       const box = a.c === 0 ? G : a.c === 1 ? BLUSH : a.c === 2 ? '#EADBC8' : a.c === 3 ? '#E7CBB9' : '#5A3A26'
-      const cols = ['#3B2418', '#6E4528', '#F3E3CF', '#C98F5E', BLUSH, '#2A1810']
+      const cols = ['#3B2418', '#6A443A', '#F3E3CF', '#C98F5E', BLUSH, '#2A1810']
       return (
         <g>
           <path d="M95 120 L305 120 L322 230 L78 230Z" fill={box} />
@@ -268,7 +268,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
       return (
         <g>
           <ellipse cx="200" cy="320" rx="160" ry="62" fill={a.c === 2 ? '#B98A5E' : '#7A5235'} />
-          <ellipse cx="200" cy="310" rx="160" ry="62" fill={a.c === 2 ? '#D4A373' : '#9C6B47'} />
+          <ellipse cx="200" cy="310" rx="160" ry="62" fill={a.c === 2 ? '#E1B15D' : '#9C6B47'} />
           <ellipse cx="200" cy="306" rx="140" ry="50" fill={a.c === 2 ? '#E2BC92' : '#B38058'} />
           {Array.from({ length: 13 }).map((_, i) => {
             const ang = (i / 13) * Math.PI * 2, rr = i < 9 ? 95 : 40
@@ -285,13 +285,13 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         </g>
       )
     case 'cluster': {
-      const cols = a.n === 'n' ? [G, '#fff', G, '#2A6B5A', '#fff', G, '#F7F2EA'] : a.c === 0 ? [G, GOLD, CREAM, '#1A5546', GOLD, G, '#fff'] : a.c === 3 ? ['#F2C3C2', '#CFE0D8', CREAM, '#F7D9B5', '#F2C3C2', '#E4D4F0', '#fff'] : [BLUSH, GOLD, CREAM, '#F2C3C2', '#D9807F', GOLD, '#fff']
+      const cols = a.n === 'n' ? [G, '#fff', G, '#52887B', '#fff', G, '#F7F2EA'] : a.c === 0 ? [G, GOLD, CREAM, '#317162', GOLD, G, '#fff'] : a.c === 3 ? ['#FFC1B0', '#CFE0D8', CREAM, '#F7D9B5', '#FFC1B0', '#E4D4F0', '#fff'] : [BLUSH, GOLD, CREAM, '#FFC1B0', '#D9807F', GOLD, '#fff']
       const pts: [number, number, number][] = [[200, 120, 44], [140, 150, 40], [262, 148, 42], [168, 205, 40], [236, 208, 41], [110, 220, 34], [292, 222, 34]]
       return (
         <g>
           {pts.map(([x, y, r], i) => <Balloon key={i} id={id} x={x} y={y} r={r} c={cols[i]} sx={200} sy={395} />)}
           <path d="M184 395 L216 395 L210 420 L190 420Z" fill={a.c === 0 || a.n === 'n' ? GOLD : G} />
-          <ellipse cx="200" cy="395" rx="16" ry="4" fill={a.c === 0 || a.n === 'n' ? '#E6C6A4' : '#1A5546'} />
+          <ellipse cx="200" cy="395" rx="16" ry="4" fill={a.c === 0 || a.n === 'n' ? '#EED4A6' : '#317162'} />
         </g>
       )
     }
@@ -302,7 +302,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         <g>
           <Balloon id={id} x={95} y={150} r={26} c={a.c === 2 ? BLUSH : CREAM} sx={140} sy={410} />
           <Balloon id={id} x={315} y={170} r={24} c={a.c === 2 ? CREAM : GOLD} sx={260} sy={410} />
-          <text x="200" y="345" textAnchor="middle" fontFamily="Readex Pro, sans-serif" fontWeight="700" fontSize={n.length > 1 ? 210 : 260} fill={fill} stroke={a.c === 2 ? '#B07E4F' : '#BBA894'} strokeWidth="3" letterSpacing="-12">{n}</text>
+          <text x="200" y="345" textAnchor="middle" fontFamily="Readex Pro, sans-serif" fontWeight="700" fontSize={n.length > 1 ? 210 : 260} fill={fill} stroke={a.c === 2 ? '#836736' : '#BBA894'} strokeWidth="3" letterSpacing="-12">{n}</text>
           <text x="200" y="345" textAnchor="middle" fontFamily="Readex Pro, sans-serif" fontWeight="700" fontSize={n.length > 1 ? 210 : 260} fill="#fff" opacity=".18" letterSpacing="-12" transform="translate(-6 -6)">{n}</text>
         </g>
       )
@@ -317,7 +317,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         </g>
       )
     case 'arch': {
-      const cols = a.c === 2 ? [CREAM, GOLD, '#fff', '#E6C6A4'] : a.c === 3 ? ['#F2C3C2', CREAM, '#CFE0D8', '#fff'] : [BLUSH, CREAM, GOLD, '#F2C3C2']
+      const cols = a.c === 2 ? [CREAM, GOLD, '#fff', '#EED4A6'] : a.c === 3 ? ['#FFC1B0', CREAM, '#CFE0D8', '#fff'] : [BLUSH, CREAM, GOLD, '#FFC1B0']
       const balls = []
       for (let i = 0; i < 26; i++) {
         const t = Math.PI - (i / 25) * Math.PI
@@ -345,8 +345,8 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
               <circle cx="0" cy="40" r="80" fill={`url(#${id}-glow)`} />
               <path d="M-14 -60 L14 -60 L22 -40 L-22 -40Z" fill={a.c === 0 ? G : GOLD} />
               <path d="M-30 -40 L30 -40 L38 60 L-38 60Z" fill="#F8D9A0" />
-              <path d="M-30 -40 L30 -40 L38 60 L-38 60Z" fill={a.c === 0 ? G : '#B07E4F'} opacity=".25" />
-              {[-20, 0, 20].map((dx) => <path key={dx} d={`M${dx} -40 L ${dx * 1.25} 60`} stroke={a.c === 0 ? G : '#8C5E3C'} strokeWidth="3" />)}
+              <path d="M-30 -40 L30 -40 L38 60 L-38 60Z" fill={a.c === 0 ? G : '#836736'} opacity=".25" />
+              {[-20, 0, 20].map((dx) => <path key={dx} d={`M${dx} -40 L ${dx * 1.25} 60`} stroke={a.c === 0 ? G : '#8E5B4E'} strokeWidth="3" />)}
               <Star4 x={0} y={10} s={1.4} c="#fff" />
               <path d="M-40 60 L40 60 L28 80 L-28 80Z" fill={a.c === 0 ? G : GOLD} />
               <path d="M0 80 L0 100" stroke={GOLD} strokeWidth="3" /><circle cx="0" cy="104" r="5" fill={GOLD} />
@@ -362,7 +362,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         <g>
           <path d="M80 360 L80 150 A120 120 0 0 1 320 150 L320 360Z" fill={a.c === 0 ? G : '#F7EFE6'} />
           <text x="200" y="170" textAnchor="middle" fontFamily="Readex Pro, sans-serif" fontSize="22" fill={a.c === 0 ? GOLD : G}>{a.c === 0 ? 'مبروك التخرج' : 'نورة ♡ فيصل'}</text>
-          <path d="M60 300 L340 300 L350 400 L50 400Z" fill={a.c === 0 ? '#F6EDE7' : '#fff'} />
+          <path d="M60 300 L340 300 L350 400 L50 400Z" fill={a.c === 0 ? '#FFF5EC' : '#fff'} />
           <path d="M60 300 L340 300 L340 312 L60 312Z" fill={GOLD} />
           {[[110, 300], [290, 300]].map(([x, y], i) => (
             <g key={i}>
@@ -379,7 +379,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         </g>
       )
     case 'giftbox': {
-      const box = a.c === 0 ? G : a.c === 1 ? BLUSH : a.c === 2 ? '#DDB68C' : a.c === 3 ? '#EFB3B2' : '#6E4528'
+      const box = a.c === 0 ? G : a.c === 1 ? BLUSH : a.c === 2 ? '#DDB68C' : a.c === 3 ? '#EFB3B2' : '#6A443A'
       const rib = a.c === 0 || a.c === 4 ? GOLD : a.c === 2 ? G : '#fff'
       return (
         <g>
@@ -404,7 +404,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
           <rect x="230" y="180" width="110" height="220" rx="6" fill={a.c === 0 ? G : a.c === 1 ? '#F6E1DC' : '#F7EFE6'} />
           <text x="285" y="300" textAnchor="middle" fontFamily="Readex Pro, sans-serif" fontSize="13" letterSpacing="3" fill={a.c === 0 ? GOLD : G}>LAMMA</text>
           <rect x="166" y="170" width="68" height="40" rx="6" fill={GOLD} />
-          <rect x="182" y="150" width="36" height="26" rx="4" fill="#B07E4F" />
+          <rect x="182" y="150" width="36" height="26" rx="4" fill="#836736" />
           <path d="M120 214 L280 214 L292 380 Q 200 410 108 380Z" fill={liquid} opacity=".85" />
           <path d="M120 214 L280 214 L292 380 Q 200 410 108 380Z" fill={`url(#${id}-glass)`} />
           <path d="M132 230 L148 370" stroke="#fff" strokeOpacity=".6" strokeWidth="8" strokeLinecap="round" />
@@ -429,7 +429,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         </g>
       )
     case 'macarons': {
-      const cols = a.c === 3 ? [BLUSH, '#F2C3C2', CREAM, '#D9807F'] : [BLUSH, '#B9D3A8', GOLD, CREAM, '#C9A0DC', '#F2C3C2']
+      const cols = a.c === 3 ? [BLUSH, '#FFC1B0', CREAM, '#D9807F'] : [BLUSH, '#B9D3A8', GOLD, CREAM, '#C9A0DC', '#FFC1B0']
       return (
         <g>
           <ellipse cx="200" cy="395" rx="130" ry="16" fill="#fff" />
@@ -449,7 +449,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
           {a.c === 2 && Array.from({ length: 4 }).map((_, i) => <path key={i} d={`M${120 + i * 50} 270 L ${100 + i * 55} 340`} stroke="#C9A06A" strokeWidth="2" />)}
           {Array.from({ length: 30 }).map((_, i) => <circle key={i} cx={130 + (i * 53) % 140} cy={285 + (i * 29) % 42} r="3.5" fill="#7FA65A" />)}
           <path d="M200 306 L332 306 A132 48 0 0 1 300 338Z" fill="#fff" opacity=".85" />
-          <path d="M310 250 L330 240" stroke="#D4A373" strokeWidth="0" />
+          <path d="M310 250 L330 240" stroke="#E1B15D" strokeWidth="0" />
         </g>
       )
     case 'cookies':
@@ -462,11 +462,11 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
             return (
               <g key={i}>
                 <circle cx={cx} cy={cy - (i > 5 ? 0 : 0)} r="28" fill={a.c === 4 ? (i % 2 ? '#E9C88F' : '#F1D9A8') : ['#C98F5E', '#E2B57E', '#5A3A26'][i % 3]} />
-                {a.c === 4 ? <Star4 x={cx} y={cy} s={1.3} c="#B07E4F" /> : [0, 1, 2, 3].map((k) => <circle key={k} cx={cx - 12 + ((k * 17) % 24)} cy={cy - 10 + ((k * 11) % 20)} r="3.5" fill={i % 3 === 2 ? '#F6EDE7' : '#3B2418'} />)}
+                {a.c === 4 ? <Star4 x={cx} y={cy} s={1.3} c="#836736" /> : [0, 1, 2, 3].map((k) => <circle key={k} cx={cx - 12 + ((k * 17) % 24)} cy={cy - 10 + ((k * 11) % 20)} r="3.5" fill={i % 3 === 2 ? '#FFF5EC' : '#3B2418'} />)}
               </g>
             )
           })}
-          <path d="M80 250 L320 250 L300 200 L100 200Z" fill={a.c === 4 ? '#1A5546' : BLUSH} opacity=".9" />
+          <path d="M80 250 L320 250 L300 200 L100 200Z" fill={a.c === 4 ? '#317162' : BLUSH} opacity=".9" />
         </g>
       )
     case 'mug':
@@ -474,7 +474,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
         <g>
           <path d="M290 250 C 350 250 350 340 285 340" stroke={a.c === 0 ? G : '#F6D9D6'} strokeWidth="20" fill="none" />
           <path d="M120 200 L290 200 L280 390 Q 205 410 130 390Z" fill={a.c === 0 ? G : '#F6D9D6'} />
-          <ellipse cx="205" cy="200" rx="85" ry="16" fill={a.c === 0 ? '#1A5546' : '#EBC2C0'} />
+          <ellipse cx="205" cy="200" rx="85" ry="16" fill={a.c === 0 ? '#317162' : '#EBC2C0'} />
           <ellipse cx="205" cy="202" rx="74" ry="11" fill="#5A3A26" />
           <path d="M130 210 L140 380" stroke="#fff" strokeOpacity=".15" strokeWidth="12" />
           <text x="205" y="310" textAnchor="middle" fontFamily="Readex Pro, sans-serif" fontSize={a.c === 3 ? 32 : 40} fill={a.c === 0 ? GOLD : G}>{a.c === 3 ? 'ليان' : 'سارة'}</text>
@@ -510,7 +510,7 @@ function Body({ a, P, id }: { a: Art; P: Pal; id: string }) {
           <rect x="105" y="200" width="190" height="140" rx="16" fill="#3B2418" />
           <rect x="105" y="200" width="190" height="70" rx="16" fill="#4A2C1C" />
           <path d="M105 270 L295 270" stroke="#2A1810" strokeWidth="3" />
-          <path d="M120 215 L280 215 L280 325 L120 325Z" fill="none" stroke="#6E4528" strokeDasharray="4 4" strokeWidth="2" />
+          <path d="M120 215 L280 215 L280 325 L120 325Z" fill="none" stroke="#6A443A" strokeDasharray="4 4" strokeWidth="2" />
           <text x="200" y="305" textAnchor="middle" fontFamily="Cormorant Garamond" fontSize="30" fill={GOLD} letterSpacing="4">A·M</text>
         </g>
       ) : (
@@ -586,13 +586,13 @@ function Illustration({ art, view = 0, className = '', label }: { art: Art; view
           <stop offset="1" stopColor="#FCE3A8" stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${id}-gold`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#F3D9B1" /><stop offset=".5" stopColor="#D4A373" /><stop offset="1" stopColor="#B07E4F" />
+          <stop offset="0" stopColor="#F3D9B1" /><stop offset=".5" stopColor="#E1B15D" /><stop offset="1" stopColor="#836736" />
         </linearGradient>
         <linearGradient id={`${id}-silver`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#FFFFFF" /><stop offset=".5" stopColor="#EADFD3" /><stop offset="1" stopColor="#CDBDAD" />
         </linearGradient>
         <linearGradient id={`${id}-heart`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#F2B7B3" /><stop offset="1" stopColor="#C9706F" />
+          <stop offset="0" stopColor="#F2B7B3" /><stop offset="1" stopColor="#A44F38" />
         </linearGradient>
         <linearGradient id={`${id}-glass`} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#fff" stopOpacity=".35" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity=".1" />

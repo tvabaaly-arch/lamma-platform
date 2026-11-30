@@ -109,7 +109,7 @@ export function Shop() {
         <div className="space-y-2">
           {MERCHANTS.filter((m) => !cat || m.cats.includes(cat) || PRODUCTS.some((p) => p.merchant === m.id && inCategory(p, cat))).map((m) => (
             <label key={m.id} className="flex cursor-pointer items-center gap-2.5 text-sm text-ink/80">
-              <input type="checkbox" checked={merchants.includes(m.id)} onChange={() => setMerchants((x) => (x.includes(m.id) ? x.filter((y) => y !== m.id) : [...x, m.id]))} className="h-4 w-4 rounded accent-[#0F3D32]" />
+              <input type="checkbox" checked={merchants.includes(m.id)} onChange={() => setMerchants((x) => (x.includes(m.id) ? x.filter((y) => y !== m.id) : [...x, m.id]))} className="h-4 w-4 rounded accent-[#0F5A48]" />
               {l(m.name)}
             </label>
           ))}

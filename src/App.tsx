@@ -37,7 +37,7 @@ function Intro() {
           transition={{ duration: 0.8, ease: [0.7, 0, 0.3, 1] }}
           onClick={() => { setShow(false); setSeen() }}
         >
-          <Logo animate className="h-24 w-auto md:h-36" />
+          <Logo animate variant="stacked" className="h-44 md:h-60" />
         </motion.div>
       )}
     </AnimatePresence>

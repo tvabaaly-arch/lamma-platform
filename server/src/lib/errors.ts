@@ -42,7 +42,8 @@ export function handleError(err: Error, c: Context) {
   return c.json({ error: { code: 'internal', message: 'Something went wrong', messageAr: 'حدث خطأ غير متوقع' } }, 500)
 }
 
-export function validationError(err: ZodError) {
-  const fields = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
+/** Works for zod's own errors and the validator middleware's (both expose `issues`). */
+export function validationError(err: { issues: readonly { path: readonly PropertyKey[]; message: string }[] }) {
+  const fields = err.issues.map((i) => ({ path: i.path.map(String).join('.'), message: i.message }))
   return E.badRequest('validation_error', 'بعض البيانات غير صحيحة', 'Some fields are invalid', fields)
 }

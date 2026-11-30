@@ -52,7 +52,7 @@ export function Login({ title }: { title?: string } = {}) {
     <div className="mx-auto grid max-w-5xl gap-8 px-4 pt-10 md:grid-cols-2 md:px-8">
       <div className="relative hidden overflow-hidden rounded-[36px] bg-green p-10 text-cream-50 md:block">
                 <div className="relative flex h-full flex-col">
-          <LogoMark className="h-14 w-14" />
+          <LogoMark className="h-16 w-16" onDark />
           <h2 className="mt-auto font-display text-4xl font-semibold leading-tight">{tx('كل مناسباتك في مكان واحد', 'All your occasions in one place')}</h2>
           <p className="mt-3 text-cream/70">{tx('تذكيرات بالمناسبات، طلبات محفوظة، وعناوين جاهزة.', 'Occasion reminders, saved orders and ready addresses.')}</p>
         </div>

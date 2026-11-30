@@ -19,17 +19,17 @@ export function AreaChart({ data, format, label, height = 220 }: { data: { x: st
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={label}
         onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const x = ((e.clientX - r.left) / r.width) * W; setHover(Math.max(0, Math.min(last, Math.round((x - pl) / step)))) }}
         onPointerLeave={() => setHover(null)}>
-        <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0F3D32" stopOpacity=".22" /><stop offset="1" stopColor="#0F3D32" stopOpacity="0" /></linearGradient></defs>
-        {ticks.map((t, i) => <line key={i} x1={pl} x2={W - pr} y1={py(t)} y2={py(t)} stroke="#0F3D32" strokeOpacity=".07" />)}
-        <line x1={pl} x2={W - pr} y1={H - pb} y2={H - pb} stroke="#0F3D32" strokeOpacity=".2" />
+        <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0F5A48" stopOpacity=".22" /><stop offset="1" stopColor="#0F5A48" stopOpacity="0" /></linearGradient></defs>
+        {ticks.map((t, i) => <line key={i} x1={pl} x2={W - pr} y1={py(t)} y2={py(t)} stroke="#0F5A48" strokeOpacity=".07" />)}
+        <line x1={pl} x2={W - pr} y1={H - pb} y2={H - pb} stroke="#0F5A48" strokeOpacity=".2" />
         <motion.path d={area} fill="url(#ag)" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }} />
-        <motion.path d={line} fill="none" stroke="#0F3D32" strokeWidth="2" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2 }} />
-        <circle cx={px(last)} cy={py(data[last].y)} r="5" fill="#D4A373" stroke="#fff" strokeWidth="2" />
-        {data.map((d, i) => (i % Math.ceil(data.length / 7) === 0 || i === last) && <text key={i} x={px(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'} fontSize="11" fill="#17302A" fillOpacity=".5">{d.x}</text>)}
+        <motion.path d={line} fill="none" stroke="#0F5A48" strokeWidth="2" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.2 }} />
+        <circle cx={px(last)} cy={py(data[last].y)} r="5" fill="#E1B15D" stroke="#fff" strokeWidth="2" />
+        {data.map((d, i) => (i % Math.ceil(data.length / 7) === 0 || i === last) && <text key={i} x={px(i)} y={H - 8} textAnchor={i === 0 ? 'start' : i === last ? 'end' : 'middle'} fontSize="11" fill="#0B2A23" fillOpacity=".5">{d.x}</text>)}
         {hover !== null && (
           <g>
-            <line x1={px(hover)} x2={px(hover)} y1={pt} y2={H - pb} stroke="#0F3D32" strokeOpacity=".3" strokeDasharray="3 3" />
-            <circle cx={px(hover)} cy={py(data[hover].y)} r="5" fill="#0F3D32" stroke="#fff" strokeWidth="2" />
+            <line x1={px(hover)} x2={px(hover)} y1={pt} y2={H - pb} stroke="#0F5A48" strokeOpacity=".3" strokeDasharray="3 3" />
+            <circle cx={px(hover)} cy={py(data[hover].y)} r="5" fill="#0F5A48" stroke="#fff" strokeWidth="2" />
           </g>
         )}
       </svg>

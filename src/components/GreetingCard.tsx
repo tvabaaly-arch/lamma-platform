@@ -18,7 +18,7 @@ export function GreetingCard({ design, message, from, to, className, lang }: { d
       {design === 2 && <div className="absolute inset-3 rounded-[22px] border border-gold/60" />}
       {design === 3 && <div className="absolute inset-0 opacity-30" style={{ backgroundImage: 'repeating-linear-gradient(45deg, transparent 0 6px, rgba(140,94,60,.08) 6px 7px)' }} />}
       <div className="relative flex items-center justify-between">
-        <LogoMark className="h-9 w-9" />
+        <LogoMark className="h-9 w-9" onDark={design === 0} />
         <span className={cx('font-serif text-sm italic', d.accent)}>{lang === 'ar' ? 'بكل حب' : 'with love'}</span>
       </div>
       <div className="relative mt-auto">

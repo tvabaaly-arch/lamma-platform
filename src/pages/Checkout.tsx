@@ -226,7 +226,7 @@ export default function Checkout() {
                     </div>
                     <button role="switch" aria-checked={surprise} aria-label={tx('المفاجأة الرقمية', 'Digital surprise')} onClick={() => setSurprise(!surprise)} className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', surprise ? 'bg-green' : 'bg-green/15')}><motion.span layout className={cx('absolute top-0.5 h-6 w-6 rounded-full bg-white shadow', surprise ? 'end-0.5' : 'start-0.5')} /></button>
                   </div>
-                  <label className="mt-4 flex items-center gap-2 text-sm text-ink/70"><input type="checkbox" checked={card.hidePrice} onChange={(e) => setCard({ ...card, hidePrice: e.target.checked })} className="h-4 w-4 accent-[#0F3D32]" />{tx('إخفاء الأسعار عن المستلم', 'Hide prices from the recipient')}</label>
+                  <label className="mt-4 flex items-center gap-2 text-sm text-ink/70"><input type="checkbox" checked={card.hidePrice} onChange={(e) => setCard({ ...card, hidePrice: e.target.checked })} className="h-4 w-4 accent-[#0F5A48]" />{tx('إخفاء الأسعار عن المستلم', 'Hide prices from the recipient')}</label>
                 </div>
               </motion.section>
             )}

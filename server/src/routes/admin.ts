@@ -12,6 +12,7 @@ import { refreshCatalog, rowToMerchant } from '../services/catalog'
 import { publicUser } from '../services/auth'
 import * as orders from '../services/orders'
 import { adminStats } from '../services/stats'
+import { onMerchantApproved } from '../services/notify'
 
 async function catalogChanged() {
   await refreshCatalog()
@@ -93,10 +94,11 @@ export const adminRoutes = new Hono<AppEnv>()
       })
       await tx.update(schema.merchantApplications).set({ status: 'approved', merchantId: mid, reviewedAt: new Date() }).where(eq(schema.merchantApplications.id, a.id))
       await tx.update(schema.users).set({ role: 'merchant', merchantId: mid }).where(and(eq(schema.users.id, a.userId), sql`${schema.users.role} <> 'admin'`))
-      return mid
+      return { mid, a }
     })
     await catalogChanged()
-    return c.json({ merchant: (await merchantAdminView([result]))[0] })
+    onMerchantApproved({ email: result.a.email, storeNameAr: result.a.storeNameAr, contactName: result.a.contactName }) // after commit
+    return c.json({ merchant: (await merchantAdminView([result.mid]))[0] })
   })
   .post('/applications/:id/reject', v('json', z.object({ note: z.string().trim().min(2).max(500) })), async (c) => {
     const id = c.req.param('id')

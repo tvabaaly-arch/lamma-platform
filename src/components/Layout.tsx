@@ -64,7 +64,7 @@ export function Header({ onSearch }: { onSearch: () => void }) {
   ]
 
   return (
-    <header className={cx('sticky top-0 z-30 transition-all duration-500', scrolled ? 'bg-cream-50/85 shadow-[0_1px_0_rgba(15,61,50,.08)] backdrop-blur-xl' : 'bg-transparent')}>
+    <header className={cx('sticky top-0 z-30 transition-all duration-500', scrolled ? 'bg-cream-50/85 shadow-[0_1px_0_rgba(15, 90, 72,.08)] backdrop-blur-xl' : 'bg-transparent')}>
       <div className="mx-auto flex h-[68px] max-w-[1440px] items-center gap-3 px-4 md:h-20 md:px-8">
         <button className="grid h-10 w-10 place-items-center rounded-full text-green hover:bg-green/5 lg:hidden" onClick={() => setMenu(true)} aria-label={tx('القائمة', 'Menu')}><I.menu size={22} /></button>
         <Link to="/" className="shrink-0" aria-label={tx('الرئيسية', 'Home')}><Logo className="h-9 w-auto md:h-11" /></Link>
@@ -223,7 +223,7 @@ export function CartDrawer() {
             </div>
             {cart.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
-                <LogoMark className="h-20 w-20" spin />
+                <LogoMark className="h-20 w-20" />
                 <h3 className="font-display text-xl text-green">{tx('سلتك تنتظر لمّتك', 'Your cart is waiting')}</h3>
                 <p className="text-sm text-ink/60">{tx('خلّ استوديو لمّة يقترح لك هدية كاملة خلال ثوانٍ.', 'Let Lamma Studio build a complete gift for you in seconds.')}</p>
                 <Button onClick={() => { setCartOpen(false); nav('/studio') }}><I.sparkle size={16} />{tx('جرّب استوديو لمّة', 'Try Lamma Studio')}</Button>
@@ -366,7 +366,7 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
   )
 }
 
-const MONO = [['#0F3D32', '#D4A373'], ['#E89B9A', '#FFFFFF'], ['#D4A373', '#0F3D32'], ['#F2C3C2', '#8C5E3C'], ['#8C5E3C', '#F6EDE7']]
+const MONO = [['#0F5A48', '#E1B15D'], ['#FF8F70', '#FFFFFF'], ['#E1B15D', '#0F5A48'], ['#FFC1B0', '#8E5B4E'], ['#8E5B4E', '#FFF5EC']]
 export function MerchantMonogram({ m, small, large }: { m: { hue: number; initials: string }; small?: boolean; large?: boolean }) {
   const [bg, fg] = MONO[m.hue]
   return (

@@ -116,8 +116,32 @@ scripts/
 
 ## Brand
 
-Palette: Deep Green `#0F3D32` (primary), Warm Gold `#D4A373`, Soft Cream `#F6EDE7`, Blush Pink `#E89B9A`,
-Cocoa `#8C5E3C`. The logo is rendered from the supplied SVG paths without modification.
+2026 identity: Deep Emerald `#0F5A48`, Coral Peach `#FF8F70`, Soft Cream `#FFF5EC`, Warm Gold `#E1B15D`, Cocoa Taupe `#8E5B4E`.
+
+- **Tokens:** shared by web and mobile in `design/tokens.json`.
+- **Logo assets:** in `src/assets/brand/` and `public/brand/`.
+- **Rules:** see [docs/brand/BRAND.md](docs/brand/BRAND.md).
+
+## Project documents
+
+| Document | Purpose |
+| --- | --- |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | Phase-by-phase status, test evidence, blockers |
+| [docs/AUDIT.md](docs/AUDIT.md) | Phase 0 audit: what is production-grade vs demo, security findings, decisions |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Target architecture, data model, order, payment and AI design |
+| [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | Legal and operational approvals needing professional verification |
+| [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) | Backups, restore, drills |
+| [docs/EXTERNAL_DRIVE_MACOS.md](docs/EXTERNAL_DRIVE_MACOS.md) | Putting and running the project on an external drive |
+| [docs/API.md](docs/API.md) | API reference |
+
+## Tests
+
+| Command | What |
+| --- | --- |
+| `cd server && npm test` | API tests against a real PostgreSQL |
+| `npm run check:engine` | Gift-engine rules |
+| `node scripts/smoke-live.mjs <site-url>` | Browser smoke test: every route, desktop and mobile |
+| `node e2e/api-flow.mjs <web-url> <api-url>` | End-to-end: customer, merchant, recipient, admin against the API |
 
 ## Image notes
 

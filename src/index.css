@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 :root {
-  --green: #0F3D32; --gold: #D4A373; --cream: #F6EDE7; --blush: #E89B9A; --cocoa: #8C5E3C;
-  --bg: #FCF8F5; --ink: #17302A; --line: rgba(15, 61, 50, .12);
+  --green: #0F5A48; --gold: #E1B15D; --cream: #FFF5EC; --blush: #FF8F70; --cocoa: #8E5B4E;
+  --bg: #FFFAF6; --ink: #0B2A23; --line: rgba(15, 90, 72, .12);
   color-scheme: light;
 }
 html { background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
@@ -32,4 +32,4 @@ html[dir='rtl'] .marquee { animation-direction: reverse; }
 @keyframes floaty { 0%,100% { transform: translateY(0) rotate(0) } 50% { transform: translateY(-10px) rotate(2deg) } }
 .floaty { animation: floaty 7s ease-in-out infinite; }
 @keyframes shimmer { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
-.shimmer { background: linear-gradient(90deg, transparent, rgba(212,163,115,.25), transparent); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+.shimmer { background: linear-gradient(90deg, transparent, rgba(225, 177, 93,.25), transparent); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }

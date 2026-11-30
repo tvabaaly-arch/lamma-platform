@@ -66,7 +66,7 @@ export default function Finder() {
 
         <div className="mx-auto mt-10 max-w-3xl rounded-[32px] border border-green/10 bg-white p-5 shadow-lift md:p-8">
           {/* progress */}
-          <div className="flex items-center gap-1.5" aria-hidden>{STEPS.map((s, i) => <motion.span key={s} className="h-1 flex-1 rounded-full bg-green/10" initial={false} animate={{ backgroundColor: i <= step ? '#0F3D32' : 'rgba(15,61,50,.1)' }} />)}</div>
+          <div className="flex items-center gap-1.5" aria-hidden>{STEPS.map((s, i) => <motion.span key={s} className="h-1 flex-1 rounded-full bg-green/10" initial={false} animate={{ backgroundColor: i <= step ? '#0F5A48' : 'rgba(15, 90, 72,.1)' }} />)}</div>
           <div className="mt-2 flex justify-between text-[12px] text-ink/45"><span>{tx(`الخطوة ${step + 1} من ${STEPS.length}`, `Step ${step + 1} of ${STEPS.length}`)}</span>{done && <span className="text-green">{summary.join(' · ')}</span>}</div>
 
           <AnimatePresence mode="wait">

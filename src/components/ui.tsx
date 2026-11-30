@@ -10,7 +10,7 @@ export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Bool
 /* ---------- Buttons ---------- */
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'gold' | 'ghost' | 'outline' | 'cream' | 'blush'; size?: 'sm' | 'md' | 'lg'; to?: string }
 const variants = {
-  primary: 'bg-green text-cream-50 hover:bg-green-700 shadow-[0_10px_30px_-12px_rgba(15,61,50,.55)]',
+  primary: 'bg-green text-cream-50 hover:bg-green-700 shadow-[0_10px_30px_-12px_rgba(15, 90, 72,.55)]',
   gold: 'bg-gold text-green-950 hover:bg-gold-300 shadow-glow',
   ghost: 'text-green hover:bg-green/5',
   outline: 'border border-green/20 text-green hover:border-green/50 hover:bg-white/60',
@@ -131,21 +131,21 @@ export function QtyStepper({ value, onChange, small }: { value: number; onChange
 
 /* ---------- Brand patterns (extensions of the logo's petals, star and dots) ---------- */
 export function PatternTile({ id, scale = 1, tone = 'full', opacity = 1 }: { id: string; scale?: number; tone?: 'full' | 'subtle' | 'mono'; opacity?: number }) {
-  const g = tone === 'mono' ? '#F6EDE7' : '#0F3D32'
-  const p = tone === 'mono' ? '#D4A373' : '#E89B9A'
+  const g = tone === 'mono' ? '#FFF5EC' : '#0F5A48'
+  const p = tone === 'mono' ? '#E1B15D' : '#FF8F70'
   const s = 120 * scale
   if (tone === 'subtle')
     return (
       <pattern id={id} width={s} height={s} patternUnits="userSpaceOnUse" patternTransform={`scale(${scale})`}>
         <g transform="translate(60 60)" opacity={opacity}>
-          <path d="M0 -9 C1.4 -2.8 2.8 -1.4 9 0 C2.8 1.4 1.4 2.8 0 9 C-1.4 2.8 -2.8 1.4 -9 0 C-2.8 -1.4 -1.4 -2.8 0 -9Z" fill="#0F3D32" />
-          {[0, 90, 180, 270].map((a) => <ellipse key={a} transform={`rotate(${a + 45}) translate(0 -14)`} rx="4" ry="6" fill={a % 180 ? '#0F3D32' : '#D4A373'} />)}
-          {[0, 90, 180, 270].map((a) => <circle key={a} transform={`rotate(${a}) translate(0 -22)`} r="2.6" fill={a % 180 ? '#D4A373' : '#0F3D32'} />)}
+          <path d="M0 -9 C1.4 -2.8 2.8 -1.4 9 0 C2.8 1.4 1.4 2.8 0 9 C-1.4 2.8 -2.8 1.4 -9 0 C-2.8 -1.4 -1.4 -2.8 0 -9Z" fill="#0F5A48" />
+          {[0, 90, 180, 270].map((a) => <ellipse key={a} transform={`rotate(${a + 45}) translate(0 -14)`} rx="4" ry="6" fill={a % 180 ? '#0F5A48' : '#E1B15D'} />)}
+          {[0, 90, 180, 270].map((a) => <circle key={a} transform={`rotate(${a}) translate(0 -22)`} r="2.6" fill={a % 180 ? '#E1B15D' : '#0F5A48'} />)}
         </g>
-        <circle cx="0" cy="0" r="2.4" fill="#D4A373" opacity={opacity * 0.8} />
-        <circle cx="120" cy="0" r="2.4" fill="#D4A373" opacity={opacity * 0.8} />
-        <circle cx="0" cy="120" r="2.4" fill="#D4A373" opacity={opacity * 0.8} />
-        <circle cx="120" cy="120" r="2.4" fill="#D4A373" opacity={opacity * 0.8} />
+        <circle cx="0" cy="0" r="2.4" fill="#E1B15D" opacity={opacity * 0.8} />
+        <circle cx="120" cy="0" r="2.4" fill="#E1B15D" opacity={opacity * 0.8} />
+        <circle cx="0" cy="120" r="2.4" fill="#E1B15D" opacity={opacity * 0.8} />
+        <circle cx="120" cy="120" r="2.4" fill="#E1B15D" opacity={opacity * 0.8} />
       </pattern>
     )
   return (
@@ -181,7 +181,7 @@ export function PatternBg({ tone = 'full', scale = 1, opacity = 1, className, dr
 /** Accent border strip — petals, dots and stars (pattern 03). */
 export function BorderStrip({ className, mono }: { className?: string; mono?: boolean }) {
   const id = 'bs' + useId().replace(/:/g, '')
-  const g = mono ? '#D4A373' : '#0F3D32', p = mono ? '#F6EDE7' : '#E89B9A'
+  const g = mono ? '#E1B15D' : '#0F5A48', p = mono ? '#FFF5EC' : '#FF8F70'
   return (
     <svg className={cx('block h-6 w-full', className)} aria-hidden>
       <defs>
@@ -198,7 +198,7 @@ export function BorderStrip({ className, mono }: { className?: string; mono?: bo
 
 /* ---------- Occasion glyphs (duotone) ---------- */
 export function OccasionGlyph({ id, className = 'h-10 w-10' }: { id: OccasionId; className?: string }) {
-  const g = '#0F3D32', gold = '#D4A373', b = '#E89B9A'
+  const g = '#0F5A48', gold = '#E1B15D', b = '#FF8F70'
   const c: Record<OccasionId, ReactNode> = {
     birthday: <><rect x="10" y="26" width="28" height="14" rx="3" fill={b} /><rect x="13" y="19" width="22" height="8" rx="2" fill={g} /><path d="M24 10v8" stroke={g} strokeWidth="2" /><path d="M24 5c2 3 2 5 0 6-2-1-2-3 0-6Z" fill={gold} /></>,
     wedding: <><circle cx="19" cy="28" r="9" fill="none" stroke={gold} strokeWidth="3" /><circle cx="29" cy="28" r="9" fill="none" stroke={g} strokeWidth="3" /><path d="M24 10l3 4-3 3-3-3Z" fill={b} /></>,
@@ -216,15 +216,15 @@ export function OccasionGlyph({ id, className = 'h-10 w-10' }: { id: OccasionId;
   }
   return <svg viewBox="0 0 48 48" className={className} aria-hidden>{c[id]}</svg>
 }
-const cssCocoa = '#8C5E3C'
+const cssCocoa = '#8E5B4E'
 
 export function Empty({ title, sub, action }: { title: string; sub?: string; action?: ReactNode }) {
   return (
     <div className="relative mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-16 text-center">
       <svg viewBox="0 0 120 120" className="h-24 w-24" aria-hidden>
-        <circle cx="60" cy="60" r="56" fill="#F6EDE7" />
-        <path d="M60 32c2 14 6 18 20 20-14 2-18 6-20 20-2-14-6-18-20-20 14-2 18-6 20-20Z" fill="#0F3D32" />
-        <circle cx="60" cy="18" r="6" fill="#E89B9A" /><circle cx="60" cy="102" r="6" fill="#E89B9A" />
+        <circle cx="60" cy="60" r="56" fill="#FFF5EC" />
+        <path d="M60 32c2 14 6 18 20 20-14 2-18 6-20 20-2-14-6-18-20-20 14-2 18-6 20-20Z" fill="#0F5A48" />
+        <circle cx="60" cy="18" r="6" fill="#FF8F70" /><circle cx="60" cy="102" r="6" fill="#FF8F70" />
       </svg>
       <h3 className="font-display text-xl font-semibold text-green">{title}</h3>
       {sub && <p className="text-sm text-ink/60">{sub}</p>}
