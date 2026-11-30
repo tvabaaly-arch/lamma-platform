@@ -5,7 +5,7 @@
 set -euo pipefail
 DIR="${1:?backup folder}"; TARGET="${2:?target database url}"
 DUMP="${3:-}"
-if [ -z "$DUMP" ]; then if [ -f "$DIR/$DUMP" ]; then DUMP=database.dump; else DUMP=database-demo.dump; fi; fi
+if [ -z "$DUMP" ]; then if [ -f "$DIR/database.dump" ]; then DUMP=database.dump; else DUMP=database-demo.dump; fi; fi
 (cd "$DIR" && (sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS)) >/dev/null
 echo "✓ checksums verified"
 TABLES=$(psql "$TARGET" -Atc "select count(*) from information_schema.tables where table_schema='public'")
