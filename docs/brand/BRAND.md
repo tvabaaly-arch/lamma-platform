@@ -1,25 +1,27 @@
 # LAMMA brand system (2026)
 
-Source of truth: the approved brand board, `docs/brand/lamma-brand-board-2026.webp`.
+Source of truth: **`docs/brand/LAMMA_Logo_Guidelines.svg`**, the final approved vector logo (Adobe Illustrator export), kept byte-for-byte.
 
-## Logo assets
+## Logo assets (all generated from the master)
+
+Run `node scripts/brand/build-logo-assets.mjs` to regenerate every file. Each derived SVG copies the master's paths **verbatim**: only the crop (viewBox) changes. The script refuses to write anything if a path differs from the master.
 
 | File | Use |
 | --- | --- |
-| `src/assets/brand/lamma-wordmark.webp` · `public/brand/lamma-wordmark.png` | **Primary lockup** (لَمّة + LAMMA): header, emails, footer |
-| `src/assets/brand/lamma-mark.webp` · `public/brand/lamma-mark.png` | **Icon-only mark**: loaders, greeting cards, app icon, favicon |
-| `src/assets/brand/lamma-logo-stacked.webp` · `public/brand/lamma-logo-stacked.png` | **Stacked** (mark above wordmark): splash screen, print, social |
-| `public/brand/favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | Browser and home-screen icons (mark on Soft Cream) |
+| `src/assets/brand/lamma-wordmark.svg` (+ `public/brand/`) | **Primary lockup** (لَمّة + LAMMA): header, footer, surprise page |
+| `src/assets/brand/lamma-mark.svg` (+ `public/brand/favicon.svg`) | **Icon-only mark**: loaders, greeting cards, favicon |
+| `src/assets/brand/lamma-logo-stacked.svg` | **Stacked** (mark above wordmark): splash, print, social |
+| `public/brand/favicon-32.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png` | Browser and home-screen icons (mark on Soft Cream), rendered from the vector |
+| `public/brand/lamma-wordmark.png` | Email header (emails need PNG), rendered from the vector |
 | `public/brand/og-image.png` | Social share image |
 
-**How these were made:**
-- The artwork was lifted **pixel-for-pixel** from the brand board: the cream background was removed by per-pixel alpha unmixing. Nothing was redrawn, traced or re-proportioned (script kept in the session notes, re-runnable).
-- Because the source is a 1024 × 1536 board, the assets are limited to its resolution. The large lockup is about 450 px wide, which is sharp up to roughly 220 px wide on retina screens.
-- **Action needed:** please supply the designer's original vector files (SVG/AI/PDF) or 4× PNGs. They will replace these crops one-for-one: same file names, no code change.
+The wordmark lockup uses one clip rectangle (y ≥ 340) to separate «لمّة / LAMMA» from the gift box above it. Nothing inside the artwork is clipped.
+
+Superseded raster crops from the brand board are kept for reference in `docs/brand/legacy-raster/` and are no longer used by the app.
 
 ## Rules
 
-- Use the logo on **Soft Cream or white**. On Deep Emerald or photography, place it on a cream badge (`<LogoMark onDark />`). Never recolour, outline, rotate, stretch or add effects.
+- Use the logo on **Soft Cream or white**. On Deep Emerald or photography, place it on a cream badge (`<LogoMark onDark />`). Never recolour, outline, rotate, stretch or add effects. Note the master uses `#045442` for the Arabic wordmark and `#0F5A48` for the mark and LAMMA: keep both as supplied.
 - Keep clear space of at least the height of the gold star around the lockup.
 - Minimum sizes: wordmark 28 px high, mark 20 px.
 - Motion: the mark may fade in or "breathe" (loading). It is never spun.

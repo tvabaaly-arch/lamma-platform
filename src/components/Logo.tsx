@@ -1,14 +1,15 @@
 /*
  * LAMMA brand marks (2026 identity).
- * The artwork is taken pixel-for-pixel from the approved brand board (docs/brand/) — never redrawn.
- * Use on light backgrounds (cream / white). On dark sections, place it on a cream badge.
+ * Vector files derived from the final approved master docs/brand/LAMMA_Logo_Guidelines.svg by
+ * scripts/brand/build-logo-assets.mjs (paths verbatim). Use on light backgrounds; on dark sections use a cream badge.
  */
 import { motion } from 'framer-motion'
-import wordmarkSrc from '../assets/brand/lamma-wordmark.webp'
-import markSrc from '../assets/brand/lamma-mark.webp'
-import stackedSrc from '../assets/brand/lamma-logo-stacked.webp'
+import wordmarkSrc from '../assets/brand/lamma-wordmark.svg'
+import markSrc from '../assets/brand/lamma-mark.svg'
+import stackedSrc from '../assets/brand/lamma-logo-stacked.svg'
 
-const RATIO = { wordmark: 447 / 237, mark: 326 / 373, stacked: 447 / 586 }
+// viewBox ratios of the derived SVGs
+const RATIO = { wordmark: 325 / 218, mark: 240 / 269, stacked: 325 / 441 }
 
 type LogoProps = {
   className?: string
