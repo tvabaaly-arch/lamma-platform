@@ -146,7 +146,32 @@ Checkout body:
 }
 ```
 
-`payment` is one of `mada`, `apple`, `stc` or `tabby`. `payment` in the response is `{ provider, demo, kind: "confirm", path }` today. A real gateway will return `{ kind: "redirect", url }` instead.
+`payment` is one of `mada`, `apple`, `stc` or `tabby`.
+
+### Payments
+
+| Provider | How payment completes |
+| --- | --- |
+| `demo` (development default) | `POST /orders/:id/pay` confirms instantly. Refused in production |
+| `sandbox` | `payment.kind = "redirect"`: send the customer to `payment.url` (hosted test checkout). The gateway confirms with a **signed webhook**, then redirects to `returnUrl + orderId + ?payment=succeeded|failed|cancelled` |
+| Real gateway (Moyasar, HyperPay, Tap…) | Same contract as `sandbox`, added with sandbox keys |
+
+Rules:
+- **`Idempotency-Key` header** on `POST /orders` (8–100 characters). Repeating a key returns the same order (`200`, `replayed: true`) instead of creating another, even for concurrent requests.
+- **`returnUrl`** must be on an allowed web origin (`CORS_ORIGINS`). Other domains are rejected.
+- **`POST /orders/:id/payments { returnUrl? }`** starts a new payment attempt for a pending order, for example after a declined card.
+- **`POST /webhooks/payments/:provider`** receives provider webhooks:
+  - The `lamma-signature: t=<unix>,v1=<HMAC-SHA256(t + "." + body)>` header must be valid and less than 5 minutes old.
+  - Events are de-duplicated by event ID.
+  - An amount mismatch never marks an order paid.
+  - A payment that arrives after an order expired is refunded automatically.
+
+### Refunds
+
+- **Automatic:**
+  - A store rejecting its part refunds exactly that part: its items plus delivery, minus its share of any order discount.
+  - Cancelling a paid order refunds whatever is still unrefunded.
+- **Order fields:** orders show `paymentStatus` = `paid`, `partially_refunded` or `refunded`, plus `refundedAmount` and `refunds[]` (owner and admin views). `payment` in the response is `{ provider, demo, kind: "confirm", path }` today. A real gateway will return `{ kind: "redirect", url }` instead.
 
 Unpaid orders expire after `UNPAID_ORDER_TTL_MIN` (default 30 min), and their stock is released.
 
@@ -201,6 +226,9 @@ Once an admin approves, the applicant's next token refresh carries `role: "merch
 | GET | `/admin/orders?payment=&merchant=&q=&limit=` | |
 | POST | `/admin/orders/:id/status` | `{ merchantId, to, note? }` (override) |
 | POST | `/admin/orders/:id/cancel` | |
+| POST | `/admin/orders/:id/refunds` | `{ amount?, subOrderId?, reason }` (`refunds.manage`). With no amount: the remainder, or that store's part. Never more than what is left |
+| GET | `/admin/orders/:id/payments` | Payment attempts (status, provider ref, failure reason) |
+| GET / PUT | `/admin/zones` · `/admin/zones/:code` | Delivery zones: districts, fee, extra lead time, active (`zones.manage`) |
 | GET | `/admin/users?role=&q=` | |
 | PATCH | `/admin/users/:id` | `{ role, merchantId?, adminRole? }` (`users.manage`, super admin) |
 | GET | `/admin/audit?entityType=&entityId=&actor=&action=&limit=` | Audit log of privileged actions: actor, role, before/after, IP (`audit.read`) |

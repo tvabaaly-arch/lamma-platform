@@ -25,15 +25,36 @@ Status legend: ✅ done and tested · 🟡 in progress or partial · ⬜ not sta
 | Logo on dark sections uses a cream badge | ✅ | Studio, greeting card, sign-in, surprise |
 | Branded bilingual email templates (escaped, RTL + LTR) | ✅ | `server/src/emails/*`; 2 email tests; rendered preview checked |
 | Brand guide | ✅ | `docs/brand/BRAND.md` |
-| Original vector logo files | ⛔ | Waiting for the designer's SVG/AI or 4× PNG files (current assets are board crops) |
+| Original vector logo files | ✅ | Final approved SVG integrated (Phase 2 table) |
 | Digital gift card designs on the new identity | 🟡 | Four existing card designs recoloured. Dedicated new designs planned with LAMMA Moment (Phase 4) |
 | UX polish pass (header, checkout, dashboards) | ⬜ | Next |
 
-## Phase 2 — Backend foundation ⬜
-Granular RBAC (admin roles, merchant staff), audit log, merchant documents and verification, delivery zones (Riyadh launch), normalised variants and inventory movements, media table.
+## Phase 2 — Backend foundation ✅ (first slice)
 
-## Phase 3 — Commerce ⬜
-Payment provider interface with sandbox and idempotent webhooks, refunds (full and partial), shipments and exceptions, VAT fields (after tax advice), delivery scheduling per zone.
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Final vector logo integrated everywhere (site, dashboards, favicons, app icons, emails, social) | ✅ | `docs/brand/LAMMA_Logo_Guidelines.svg` master; `scripts/brand/build-logo-assets.mjs` (verbatim paths, integrity check); screenshots on desktop and mobile |
+| `server/.env` loading | ✅ | Verified: file values apply and real environment variables win |
+| Admin roles (super, ops, finance, catalog, support) and store staff roles with one permission matrix | ✅ | `server/src/lib/permissions.ts`; `test/rbac.test.ts` |
+| Store staff management (invite, change role, remove; last owner protected; access revoked immediately) | ✅ | `test/rbac.test.ts` |
+| Audit log of privileged actions (actor, role, before/after, IP) | ✅ | `GET /admin/audit`; tests |
+| Inventory ledger with opening balances; ledger = stock for every product | ✅ | `test/delivery.test.ts` (reconciliation query) |
+| Riyadh delivery zones (fee, lead time, admin-editable) | ✅ | `test/delivery.test.ts` |
+| Migrations additive only, applied in place to the existing dev database (backup taken each time) | ✅ | 0001–0003; orders, users and products preserved |
+| Merchant documents and verification, normalised variants, media library | ⬜ | Next |
+
+## Phase 3 — Commerce 🟡
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Payment sandbox gateway: hosted checkout and HMAC-signed webhooks (verified, time-boxed, de-duplicated, amount-checked) | ✅ | `test/payments.test.ts`; browser journey `e2e/sandbox-flow.mjs` (also in CI) |
+| Idempotent checkout (Idempotency-Key, safe under concurrency); payment retry after a decline | ✅ | Tests plus a browser double-click check |
+| Refunds: automatic on store rejection (with discount share) and on cancellation; admin partial and full; late payments refunded | ✅ | `test/payments.test.ts` |
+| Courier details, delivery exceptions, redelivery attempts | ✅ | `test/delivery.test.ts` |
+| Checkout shows the server quote (zone fee, validated promo) in API mode | ✅ | `e2e/api-flow.mjs` |
+| Real Saudi gateway (Moyasar, HyperPay or Tap) | ⛔ | Needs a sandbox merchant account and keys from the owner |
+| VAT and e-invoicing | ⛔ | Needs tax advice (see `COMPLIANCE.md`) |
+| Settlements and payouts ledger | ⬜ | Phase 5 |
 
 ## Phase 4 — AI ⬜
 Gift Intelligence concierge, Celebration Architect, natural-language discovery, LAMMA Moment, group gifting (planning and invites), occasion calendar reminders. Every output is validated by the commerce engine.
@@ -52,10 +73,12 @@ Pen test, Vite 6+ upgrade, accessibility audit, load test, observability, stagin
 | 2026-11-30 | Demo smoke (27 routes × desktop and mobile, 54 product photos) | ✓ 0 errors |
 | 2026-11-30 | API end-to-end (`e2e/api-flow.mjs`): customer, merchant, recipient, admin | 22 / 22 ✓ |
 | 2026-11-30 | Backup and restore drill | ✓ |
+| 2026-11-30 | API after Phase 2–3 slice | 69 / 69 ✓ |
+| 2026-11-30 | Browser: API journey (23 checks) and sandbox payment journey (7 checks) | ✓ |
+| 2026-11-30 | Offline demo smoke (27 routes × 2 viewports) | ✓ 0 errors |
 
 ## Blockers / decisions needed from the owner
 
-1. **Original logo files** (vector or high-resolution).
 2. **Hosting choice and budget** for staging and production (database, API, storage). Must account for PDPL rules on data location.
 3. **Payment provider** for the sandbox (for example Moyasar, HyperPay or Tap): create a merchant test account and share sandbox keys through the secure credential form.
 4. **SMS provider** (for example Unifonic), and a sender ID registration.

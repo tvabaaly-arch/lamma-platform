@@ -60,7 +60,7 @@ jobs:
     env:
       DATABASE_URL: postgres://lamma:lamma@localhost:5432/lamma_dev
       OTP_DEV_CODE: '1234'
-      CORS_ORIGINS: http://localhost:4173
+      CORS_ORIGINS: http://localhost:4173,http://localhost:4174
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -84,6 +84,16 @@ jobs:
           sleep 2
       - name: End-to-end (desktop)
         run: node e2e/api-flow.mjs http://localhost:4173/ http://localhost:8787 1440 900
+      - name: Sandbox gateway — second API instance, same database
+        working-directory: server
+        run: |
+          PORT=8788 PAYMENT_PROVIDER=sandbox PUBLIC_API_URL=http://localhost:8788 nohup node dist/index.js > /tmp/api-sbx.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8788/health && break; sleep 1; done
+          cd .. && VITE_API_URL=http://localhost:8788 npx vite build --outDir /tmp/web-sbx
+          (cd /tmp/web-sbx && nohup python3 -m http.server 4174 >/dev/null 2>&1 &)
+          sleep 2
+      - name: End-to-end payment journey (sandbox)
+        run: node e2e/sandbox-flow.mjs http://localhost:4174/ http://localhost:8788
       - name: API log
         if: failure()
-        run: tail -100 /tmp/api.log
+        run: tail -100 /tmp/api.log; tail -60 /tmp/api-sbx.log || true
