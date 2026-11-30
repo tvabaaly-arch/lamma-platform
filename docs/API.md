@@ -86,7 +86,10 @@ All responses include `engine: "rules-v1"`: a transparent rule-based engine, not
 | POST | `/delivery/slots` | `{ items, days? }` → bookable slots per day, based on the cart's longest preparation time |
 | POST | `/promo/validate` | `{ code, items? }` → `{ valid, promo, discount }` or `{ valid: false, problem }` |
 
-Delivery is SAR 20 per store in the order. The server always recomputes prices and never trusts totals sent by a client.
+**Delivery** is priced per store by **zone**:
+- `GET /delivery/zones?city=riyadh` lists the five Riyadh launch zones (districts, fee, extra lead time).
+- `POST /cart/quote` and `POST /delivery/slots` accept `district` and return `zone`, `deliveryFeePerStore` and the zone-adjusted `maxLeadHours`.
+- An unknown district falls back to SAR 20 and is never blocked. The server always recomputes prices and never trusts totals sent by a client.
 
 ## Auth
 
@@ -147,6 +150,12 @@ Checkout body:
 
 Unpaid orders expire after `UNPAID_ORDER_TTL_MIN` (default 30 min), and their stock is released.
 
+**Delivery exceptions:**
+- From `out`, a store can report `exception` (a `note` is required).
+- The next step from `exception` is `out` again, a redelivery attempt that is counted in `delivery.attempts`.
+- Admins can cancel an unresolved exception, which refunds that store's part.
+- Each `sub` entry includes `delivery { courierName, trackingUrl, attempts, zone }`. Owner, store and admin views also include `trackingRef` and `exceptionReason`; the public link does not.
+
 **Order status:** each store moves its own part of an order through `placed → accepted → preparing → ready → out → delivered`. A store can also reject its part from `placed`. The order's overall `status` is the slowest open part. `rejected` and `cancelled` are final.
 
 ## Merchant (role `merchant`, or `admin` with `X-Merchant-Id`)
@@ -156,6 +165,8 @@ Unpaid orders expire after `UNPAID_ORDER_TTL_MIN` (default 30 min), and their st
 | GET / PATCH | `/merchant/me` | Store profile and 30-day stats. PATCH `{ tagline?, about?, prepTime?, cities?, contactPhone?, contactEmail? }` |
 | GET | `/merchant/orders?status=` | Paid orders for this store only (their lines and their part). `status` = a step, or `open` |
 | GET | `/merchant/orders/:id` | |
+| PATCH | `/merchant/orders/:id/delivery` | `{ courierName?, trackingRef?, trackingUrl? (https) }` |
+| GET | `/merchant/products/:id/inventory` | Current stock and the movement ledger (`opening_balance`, `order_reserve`, `order_release`, `store_adjust`) |
 | POST | `/merchant/orders/:id/status` | `{ to?, note? }`. If `to` is omitted, the order moves to the next step. `to: "rejected"` restores stock |
 | GET | `/merchant/stream` | SSE: new paid orders and status changes |
 | GET / POST | `/merchant/products` | POST `{ name, desc, category, extraCategories?, price, was?, stock, leadHours, occasions, recipients, ages?, interests?, variants?, personalize?, imageUrl?, badge?, active? }` |

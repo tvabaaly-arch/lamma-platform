@@ -14,6 +14,7 @@ import { randomToken } from '../lib/crypto'
 import { publish } from '../lib/events'
 import { refreshCatalog, rowToMerchant, rowToProduct, publicProduct } from '../services/catalog'
 import * as orders from '../services/orders'
+import { recordMovement, movementsFor } from '../services/inventory'
 import { salesStats } from '../services/stats'
 import { sse } from './orders'
 
@@ -126,7 +127,7 @@ export const merchantRoutes = new Hono<AppEnv>()
     return c.json({ order: o })
   })
   .post('/orders/:id/status', can('orders.fulfil'), v('json', z.object({
-    to: z.enum(['accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected']).optional(),
+    to: z.enum(['accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'exception']).optional(),
     note: z.string().trim().max(300).optional(),
   })), async (c) => {
     const { to, note } = c.req.valid('json')
@@ -134,6 +135,19 @@ export const merchantRoutes = new Hono<AppEnv>()
     const r = await orders.setSubStatus(id, mid(c), to, userOf(c).sub, { note })
     if (r.changed) await audit(c, { action: 'order.status', entityType: 'order', entityId: id, after: { status: r.status, note: note ?? null } })
     return c.json({ ...r, order: await orders.loadOrder(id, 'merchant', mid(c)) })
+  })
+  /** Courier hand-over details shown to the customer (tracking link) and to support. */
+  .patch('/orders/:id/delivery', can('orders.fulfil'), v('json', z.object({
+    courierName: z.string().trim().max(80).nullable().optional(), trackingRef: z.string().trim().max(80).nullable().optional(),
+    trackingUrl: z.string().trim().url().max(400).refine((u) => u.startsWith('https://'), 'Use an https link').nullable().optional(),
+  })), async (c) => {
+    const id = c.req.param('id')
+    const b = c.req.valid('json')
+    const r = await db.update(schema.subOrders).set({ ...b, updatedAt: new Date() }).where(and(eq(schema.subOrders.orderId, id), eq(schema.subOrders.merchantId, mid(c)))).returning({ id: schema.subOrders.id })
+    if (!r.length) throw E.notFound('order')
+    await audit(c, { action: 'order.delivery_details', entityType: 'order', entityId: id, after: b })
+    await publish({ type: 'order.status', orderId: id, merchantId: mid(c), status: 'delivery_details', at: new Date().toISOString() })
+    return c.json({ order: await orders.loadOrder(id, 'merchant', mid(c)) })
   })
   .get('/stream', can('orders.read'), (c) => {
     const m = mid(c)
@@ -153,6 +167,7 @@ export const merchantRoutes = new Hono<AppEnv>()
       ...vals, id, merchantId: mid(c), art: vals.art ?? { k: 'giftbox', c: 0 },
       nameAr: b.name.ar, nameEn: b.name.en, category: b.category, priceHalalas: toHalalas(b.price), stock: b.stock,
     } as typeof schema.products.$inferInsert).returning()
+    await recordMovement(db, { productId: id, delta: b.stock, reason: 'opening_balance', stockAfter: b.stock, actorUserId: userOf(c).sub })
     await audit(c, { action: 'product.create', entityType: 'product', entityId: id, after: { name: b.name, price: b.price, stock: b.stock } })
     await catalogChanged()
     return c.json({ product: { ...publicProduct(rowToProduct(row)), active: row.active } }, 201)
@@ -162,12 +177,23 @@ export const merchantRoutes = new Hono<AppEnv>()
     const [cur] = await db.select().from(schema.products).where(and(eq(schema.products.id, id), eq(schema.products.merchantId, mid(c))))
     if (!cur) throw E.notFound('product')
     const body = c.req.valid('json')
-    const [row] = await db.update(schema.products).set({ ...productValues(body, cur.art), updatedAt: new Date() }).where(eq(schema.products.id, id)).returning()
+    const row = await db.transaction(async (tx) => {
+      const [row] = await tx.update(schema.products).set({ ...productValues(body, cur.art), updatedAt: new Date() }).where(eq(schema.products.id, id)).returning()
+      if (body.stock !== undefined) await recordMovement(tx, { productId: id, delta: row.stock - cur.stock, reason: 'store_adjust', stockAfter: row.stock, actorUserId: userOf(c).sub })
+      return row
+    })
     const keys = Object.keys(body) as (keyof typeof body)[]
     const snap = (r: typeof cur) => ({ price: r.priceHalalas / 100, stock: r.stock, active: r.active })
     await audit(c, { action: 'product.update', entityType: 'product', entityId: id, before: snap(cur), after: { ...snap(row), fields: keys } })
     await catalogChanged()
     return c.json({ product: { ...publicProduct(rowToProduct(row)), active: row.active } })
+  })
+  .get('/products/:id/inventory', can('products.read'), async (c) => {
+    const id = c.req.param('id')
+    const [p] = await db.select({ id: schema.products.id, stock: schema.products.stock }).from(schema.products).where(and(eq(schema.products.id, id), eq(schema.products.merchantId, mid(c))))
+    if (!p) throw E.notFound('product')
+    const items = await movementsFor(id)
+    return c.json({ stock: p.stock, items: items.map((m) => ({ ...m, createdAt: m.createdAt.getTime() })) })
   })
   .delete('/products/:id', can('products.manage'), async (c) => {
     const r = await db.update(schema.products).set({ active: false, updatedAt: new Date() })

@@ -46,6 +46,7 @@ ok(await c.isVisible('text=خصم ١٠٪ مفعّل'), 'promo validated by the s
 await c.fill('#promo', 'NOPE'); await c.click('button:has-text("تطبيق")'); await c.waitForTimeout(800)
 ok(await c.isVisible('text=كود الخصم غير صحيح'), 'invalid promo shows the server message')
 await c.fill('#promo', 'LAMMA10'); await c.click('button:has-text("تطبيق")'); await c.waitForTimeout(800)
+ok(await c.isVisible('text=شمال الرياض'), 'checkout total uses the server quote (delivery zone shown)')
 await shot(c, '2-pay')
 await c.click('button:has-text("تأكيد الطلب")'); await c.waitForTimeout(3000)
 const oid = (c.url().split('/order/')[1] || '').split('?')[0]

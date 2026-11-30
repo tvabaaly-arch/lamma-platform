@@ -7,6 +7,8 @@ import { localPhone } from '../lib/phone'
 import { riyadhTime, riyadhToday, addDays } from '../lib/time'
 import { publish } from '../lib/events'
 import { payments } from '../providers/payments'
+import { recordMovement } from './inventory'
+import { deliveryTerms } from './delivery'
 import { startPayment, actionBody, confirmPayment, refundInTx, subOrderValue, refundsFor, PAID_STATES } from './payments'
 import { config } from '../config'
 import { onOrderPaid, onStatusChanged } from './notify'
@@ -14,7 +16,7 @@ import { SLOTS, STATUS_FLOW, DELIVERY_PER_MERCHANT, type StatusId } from '../../
 import { productFromCache, merchantFromCache, isListed, isMerchantActive, imagesOf, refreshCatalog } from './catalog'
 import type { CartItem, Party, CardData } from '../db/schema'
 
-export type SubStatus = StatusId | 'rejected' | 'cancelled'
+export type SubStatus = StatusId | 'rejected' | 'cancelled' | 'exception'
 const CLOSED: SubStatus[] = ['rejected', 'cancelled']
 const MAX_DAYS_AHEAD = 60
 
@@ -33,6 +35,8 @@ export type Quote = {
   maxLeadHours: number
   promo: { code: string; percent: number } | null
   problems: QuoteProblem[]
+  deliveryFeePerStore: number
+  zone: { code: string; name: { ar: string; en: string } } | null
 }
 
 const P = (code: string, en: string, ar: string, productId?: string): QuoteProblem => ({ code, message: en, messageAr: ar, ...(productId ? { productId } : {}) })
@@ -65,7 +69,7 @@ function promoProblem(p: PromoRow | undefined, subtotalH: number): QuoteProblem 
 
 export async function quote(
   items: CartItem[],
-  opts: { city?: string; promoCode?: string; date?: string; slot?: string },
+  opts: { city?: string; district?: string; promoCode?: string; date?: string; slot?: string },
   tx: Tx | typeof db = db,
 ): Promise<Quote> {
   const problems: QuoteProblem[] = []
@@ -102,7 +106,8 @@ export async function quote(
   }
   const merchants = [...new Set(lines.map((l) => l.merchantId))]
   const subtotalH = lines.reduce((a, l) => a + toHalalas(l.lineTotal), 0)
-  const deliveryH = merchants.length * toHalalas(DELIVERY_PER_MERCHANT)
+  const terms = deliveryTerms(opts.city, opts.district)
+  const deliveryH = merchants.length * terms.fee
   let discountH = 0
   let promo: Quote['promo'] = null
   if (opts.promoCode) {
@@ -116,7 +121,7 @@ export async function quote(
       promo = { code, percent: row.percent }
     }
   }
-  const maxLeadHours = Math.max(0, ...lines.map((l) => l.leadHours))
+  const maxLeadHours = Math.max(terms.minLeadHours, ...lines.map((l) => l.leadHours))
   if (opts.date) {
     const today = riyadhToday()
     if (opts.date < today || opts.date > addDays(today, MAX_DAYS_AHEAD)) problems.push(P('invalid_date', 'Choose a delivery date within the next 60 days', 'اختر موعد توصيل خلال ٦٠ يوماً'))
@@ -128,6 +133,7 @@ export async function quote(
     lines, merchants,
     subtotal: toSar(subtotalH), delivery: toSar(deliveryH), discount: toSar(discountH), total: toSar(subtotalH + deliveryH - discountH),
     maxLeadHours, promo, problems,
+    deliveryFeePerStore: toSar(terms.fee), zone: terms.zone,
   }
 }
 
@@ -168,16 +174,18 @@ export async function createOrder(userId: string, input: CreateOrderInput, opts:
   }
   let result: { id: string; total: number }
   try { result = await db.transaction(async (tx) => {
-    const q = await quote(input.lines, { city: input.recipient.city, promoCode: input.promoCode, date: input.deliveryDate, slot: input.deliverySlot }, tx)
+    const q = await quote(input.lines, { city: input.recipient.city, district: input.recipient.district, promoCode: input.promoCode, date: input.deliveryDate, slot: input.deliverySlot }, tx)
     if (q.problems.length) throw E.badRequest('cart_invalid', 'تعذر إتمام الطلب، راجع السلة', 'The order cannot be placed — please review the cart', q.problems)
 
     // Reserve stock atomically (fails if someone else bought the last item meanwhile).
     const perProduct = new Map<string, number>()
+    const reserved: { productId: string; delta: number; stockAfter: number }[] = []
     q.lines.forEach((l) => perProduct.set(l.productId, (perProduct.get(l.productId) ?? 0) + l.qty))
     for (const [pid, qty] of perProduct) {
       const r = await tx.update(schema.products).set({ stock: dsql`${schema.products.stock} - ${qty}`, updatedAt: new Date() })
-        .where(and(eq(schema.products.id, pid), dsql`${schema.products.stock} >= ${qty}`)).returning({ id: schema.products.id })
+        .where(and(eq(schema.products.id, pid), dsql`${schema.products.stock} >= ${qty}`)).returning({ id: schema.products.id, stock: schema.products.stock })
       if (!r.length) throw E.conflict('insufficient_stock', 'نفدت الكمية المطلوبة', 'Not enough stock left', [{ productId: pid }])
+      reserved.push({ productId: pid, delta: -qty, stockAfter: r[0].stock })
     }
     if (q.promo) {
       const r = await tx.update(schema.promoCodes).set({ usedCount: dsql`${schema.promoCodes.usedCount} + 1` })
@@ -202,11 +210,12 @@ export async function createOrder(userId: string, input: CreateOrderInput, opts:
       category: productFromCache(l.productId)!.cat, variant: l.variant, qty: l.qty, unitPrice: toHalalas(l.unit),
       note: l.note ?? null, bundle: l.bundle ?? null,
     })))
-    const fee = toHalalas(DELIVERY_PER_MERCHANT)
+    for (const m of reserved) await recordMovement(tx, { ...m, reason: 'order_reserve', orderId: id, actorUserId: userId })
+    const fee = toHalalas(q.deliveryFeePerStore)
     await tx.insert(schema.subOrders).values(q.merchants.map((m) => {
       const sub = q.lines.filter((l) => l.merchantId === m).reduce((a, l) => a + toHalalas(l.lineTotal), 0)
       const rate = merchantFromCache(m)!.commission
-      return { orderId: id, merchantId: m, status: 'placed' as const, subtotal: sub, deliveryFee: fee, commissionRate: rate, commission: Math.round(sub * rate), updatedAt: now }
+      return { orderId: id, merchantId: m, status: 'placed' as const, subtotal: sub, deliveryFee: fee, commissionRate: rate, commission: Math.round(sub * rate), zoneCode: q.zone?.code ?? null, updatedAt: now }
     }))
     await tx.insert(schema.orderEvents).values({ orderId: id, status: 'created', actorUserId: userId, at: now })
     return { id, total: q.total }
@@ -241,20 +250,24 @@ export async function payOrder(orderId: string, userId: string) {
 
 /* ---------------------------------------------------------------- status changes */
 
-const NEXT: Record<StatusId, SubStatus[]> = {
+const NEXT: Record<string, SubStatus[]> = {
   placed: ['accepted', 'rejected'],
   accepted: ['preparing'],
   preparing: ['ready'],
   ready: ['out'],
-  out: ['delivered'],
+  out: ['delivered', 'exception'],
+  exception: ['out'], // redelivery attempt (admins may also cancel → refund)
   delivered: [],
 }
+const FORWARD: Record<string, SubStatus | undefined> = { placed: 'accepted', accepted: 'preparing', preparing: 'ready', ready: 'out', out: 'delivered', exception: 'out' }
 
 async function restoreStock(tx: Tx, orderId: string, merchantId?: string) {
   const items = await tx.select().from(schema.orderItems)
     .where(merchantId ? and(eq(schema.orderItems.orderId, orderId), eq(schema.orderItems.merchantId, merchantId)) : eq(schema.orderItems.orderId, orderId))
-  for (const it of items)
-    await tx.update(schema.products).set({ stock: dsql`${schema.products.stock} + ${it.qty}` }).where(eq(schema.products.id, it.productId))
+  for (const it of items) {
+    const [r] = await tx.update(schema.products).set({ stock: dsql`${schema.products.stock} + ${it.qty}` }).where(eq(schema.products.id, it.productId)).returning({ stock: schema.products.stock })
+    await recordMovement(tx, { productId: it.productId, delta: it.qty, reason: 'order_release', stockAfter: r?.stock ?? null, orderId })
+  }
 }
 
 /**
@@ -269,14 +282,19 @@ export async function setSubStatus(orderId: string, merchantId: string, to: SubS
     if (!s) throw E.notFound('order')
     if (!(PAID_STATES as readonly string[]).includes(o.paymentStatus) && !opts.force) throw E.conflict('not_paid', 'الطلب لم يُدفع بعد', 'This order has not been paid yet')
     if (CLOSED.includes(s.status)) throw E.conflict('order_closed', 'هذا الطلب مغلق', `This order is ${s.status}`)
-    const cur = s.status as StatusId
-    const target: SubStatus | undefined = to ?? NEXT[cur].find((x) => x !== 'rejected')
+    const cur = s.status as SubStatus
+    const target: SubStatus | undefined = to ?? FORWARD[cur]
     if (!target) throw E.conflict('already_delivered', 'تم التوصيل مسبقاً', 'Already delivered')
     if (target === cur) return { status: cur, changed: false }
     if (!opts.force && !NEXT[cur].includes(target))
       throw E.conflict('invalid_transition', 'لا يمكن الانتقال لهذه الحالة', `Can't move from ${cur} to ${target}`, { from: cur, allowed: NEXT[cur] })
     const now = new Date()
-    await tx.update(schema.subOrders).set({ status: target, updatedAt: now }).where(eq(schema.subOrders.id, s.id))
+    if (target === 'exception' && !opts.note) throw E.badRequest('reason_required', 'اذكر سبب تعذّر التسليم', 'Say why the delivery failed (note)')
+    await tx.update(schema.subOrders).set({
+      status: target, updatedAt: now,
+      ...(target === 'out' ? { deliveryAttempts: s.deliveryAttempts + 1 } : {}),
+      ...(target === 'exception' ? { exceptionReason: opts.note!.slice(0, 300) } : {}),
+    }).where(eq(schema.subOrders.id, s.id))
     await tx.insert(schema.orderEvents).values({ orderId, merchantId, status: target, actorUserId, note: opts.note ?? null, at: now })
     if (target === 'rejected' || target === 'cancelled') {
       await restoreStock(tx, orderId, merchantId)
@@ -339,6 +357,7 @@ export async function expireUnpaidOrders(olderThanMin = config.UNPAID_ORDER_TTL_
 export function overallStatus(subs: { status: string }[]): SubStatus {
   const open = subs.filter((s) => !CLOSED.includes(s.status as SubStatus))
   if (!open.length) return subs.some((s) => s.status === 'rejected') && !subs.some((s) => s.status === 'cancelled') ? 'rejected' : 'cancelled'
+  if (open.some((s) => s.status === 'exception')) return 'exception'
   return STATUS_FLOW[Math.min(...open.map((s) => STATUS_FLOW.indexOf(s.status as StatusId)))]
 }
 
@@ -379,7 +398,7 @@ type EventRow = typeof schema.orderEvents.$inferSelect
 export function serializeOrder(o: OrderRow, items: ItemRow[], subs: SubRow[], events: EventRow[], view: View, merchantId?: string) {
   const mine = (m: string) => view !== 'merchant' || m === merchantId
   const hidePrices = view === 'public' && o.card.hidePrice
-  const sub: Record<string, { status: SubStatus; history: { status: string; at: number }[]; subtotal?: number; deliveryFee?: number; commission?: number }> = {}
+  const sub: Record<string, { status: SubStatus; history: { status: string; at: number }[]; subtotal?: number; deliveryFee?: number; commission?: number; delivery?: Record<string, unknown> }> = {}
   for (const s of subs.filter((x) => mine(x.merchantId))) {
     const placedAt = o.paidAt ?? o.createdAt
     const history = [{ status: 'placed', at: placedAt.getTime() }, ...events
@@ -387,6 +406,10 @@ export function serializeOrder(o: OrderRow, items: ItemRow[], subs: SubRow[], ev
       .map((e) => ({ status: e.status, at: e.at.getTime() }))]
     sub[s.merchantId] = {
       status: s.status, history,
+      delivery: {
+        courierName: s.courierName, trackingUrl: s.trackingUrl, attempts: s.deliveryAttempts, zone: s.zoneCode,
+        ...(view !== 'public' ? { trackingRef: s.trackingRef, exceptionReason: s.exceptionReason } : {}),
+      },
       ...(view === 'merchant' || view === 'admin' ? { subtotal: toSar(s.subtotal), deliveryFee: toSar(s.deliveryFee), commission: toSar(s.commission) } : {}),
     }
   }

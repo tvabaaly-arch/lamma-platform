@@ -129,6 +129,8 @@ export const api = {
     updateProduct: (id: string, body: Record<string, unknown>, merchantId?: string) => patch(`/merchant/products/${encodeURIComponent(id)}`, body, { merchantId }),
   },
 
+  quote: (b: { items: Omit<CartLine, 'key'>[]; city?: string; district?: string; promoCode?: string }) =>
+    post<{ subtotal: number; delivery: number; discount: number; total: number; zone: { code: string; name: { ar: string; en: string } } | null; problems: { code: string; message: string; messageAr: string }[] }>('/cart/quote', b, { auth: false }),
   promo: (code: string, items: Omit<CartLine, 'key'>[]) =>
     post<{ valid: boolean; promo?: { code: string; percent: number }; discount?: number; problem?: { message: string; messageAr: string } }>('/promo/validate', { code, items }),
 

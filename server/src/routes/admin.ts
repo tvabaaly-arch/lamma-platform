@@ -14,6 +14,8 @@ import { publicUser } from '../services/auth'
 import * as orders from '../services/orders'
 import { adminStats } from '../services/stats'
 import { refundOrder, paymentsFor } from '../services/payments'
+import { allZones, upsertZone, getZone } from '../services/delivery'
+import { zCity } from '../lib/schemas'
 import { onMerchantApproved } from '../services/notify'
 
 async function catalogChanged() {
@@ -157,6 +159,22 @@ export const adminRoutes = new Hono<AppEnv>()
   .get('/orders/:id/payments', requireAdmin('refunds.manage'), async (c) => {
     const rows = await paymentsFor(c.req.param('id'))
     return c.json({ items: rows.map(({ checkoutToken: _t, ...p }) => ({ ...p, amount: toSar(p.amount), createdAt: p.createdAt.getTime(), paidAt: p.paidAt?.getTime() ?? null })) })
+  })
+
+  /* ---- delivery zones ---- */
+  .get('/zones', requireAdmin('zones.manage'), (c) => c.json({ items: allZones().map((z) => ({ ...z, fee: toSar(z.fee) })) }))
+  .put('/zones/:code', requireAdmin('zones.manage'), v('json', z.object({
+    city: zCity, nameAr: z.string().trim().min(2).max(60), nameEn: z.string().trim().min(2).max(60),
+    districts: z.array(z.string().trim().min(2).max(60)).max(200), fee: z.number().min(0).max(500), minLeadHours: z.number().int().min(0).max(72).default(0),
+    active: z.boolean().default(true), sort: z.number().int().min(0).max(1000).default(0),
+  })), async (c) => {
+    const code = c.req.param('code')
+    if (!/^[a-z0-9-]{2,40}$/.test(code)) throw E.badRequest('invalid_code', 'رمز غير صالح', 'Zone codes use a–z, 0–9 and -')
+    const b = c.req.valid('json')
+    const before = await getZone(code)
+    const zone = await upsertZone(code, { ...b, fee: toHalalas(b.fee) })
+    await audit(c, { action: 'zone.upsert', entityType: 'delivery_zone', entityId: code, before: before ? { ...before, fee: toSar(before.fee) } : null, after: b })
+    return c.json({ zone: { ...zone, fee: toSar(zone.fee) } })
   })
 
   /* ---- users ---- */

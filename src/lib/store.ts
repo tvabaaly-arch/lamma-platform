@@ -182,7 +182,7 @@ export const useStore = create<State>()(
             if (o.id !== orderId || !o.sub[merchantId]) return o
             const cur = o.sub[merchantId]
             if (cur.status === 'rejected' || cur.status === 'cancelled') return o
-            const next = to ?? STATUS_FLOW[Math.min(STATUS_FLOW.length - 1, STATUS_FLOW.indexOf(cur.status) + 1)]
+            const next = to ?? (cur.status === 'exception' ? 'out' : STATUS_FLOW[Math.min(STATUS_FLOW.length - 1, STATUS_FLOW.indexOf(cur.status) + 1)])
             if (next === cur.status) return o
             return { ...o, sub: { ...o.sub, [merchantId]: { status: next, history: [...cur.history, { status: next, at: Date.now() }] } } }
           }),

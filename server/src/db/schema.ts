@@ -6,7 +6,7 @@ import type { Art, L, VariantGroup } from '../../../src/data/catalog'
 
 export const userRole = pgEnum('user_role', ['customer', 'merchant', 'admin'])
 export const merchantStatus = pgEnum('merchant_status', ['active', 'pending', 'suspended'])
-export const subOrderStatus = pgEnum('sub_order_status', ['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled'])
+export const subOrderStatus = pgEnum('sub_order_status', ['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled', 'exception'])
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'expired', 'partially_refunded'])
 export const paymentAttemptStatus = pgEnum('payment_attempt_status', ['requires_action', 'paid', 'failed', 'cancelled'])
 export const refundStatus = pgEnum('refund_status', ['pending', 'succeeded', 'failed'])
@@ -184,6 +184,13 @@ export const subOrders = pgTable('sub_orders', {
   deliveryFee: integer('delivery_fee').notNull(),
   commissionRate: real('commission_rate').notNull(),
   commission: integer('commission').notNull(),
+  /** Delivery details (filled by the store when handing over to a courier). */
+  courierName: text('courier_name'),
+  trackingRef: text('tracking_ref'),
+  trackingUrl: text('tracking_url'),
+  deliveryAttempts: integer('delivery_attempts').notNull().default(0),
+  exceptionReason: text('exception_reason'),
+  zoneCode: text('zone_code'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('sub_orders_order_merchant_uq').on(t.orderId, t.merchantId), index('sub_orders_merchant_idx').on(t.merchantId, t.status)])
 
@@ -338,3 +345,28 @@ export const refunds = pgTable('refunds', {
   createdAt: created(),
   processedAt: ts('processed_at'),
 }, (t) => [index('refunds_order_idx').on(t.orderId)])
+
+/** Every stock change, with the reason — so stock can always be reconciled. */
+export const inventoryMovements = pgTable('inventory_movements', {
+  id: serial('id').primaryKey(),
+  productId: text('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  delta: integer('delta').notNull(),
+  reason: text('reason').notNull(), // opening_balance | order_reserve | order_release | store_adjust
+  orderId: text('order_id'),
+  actorUserId: uuid('actor_user_id'),
+  stockAfter: integer('stock_after'),
+  createdAt: created(),
+}, (t) => [index('inventory_product_idx').on(t.productId, t.createdAt)])
+
+/** Delivery zones per city: districts, fee and minimum lead time (Riyadh at launch). */
+export const deliveryZones = pgTable('delivery_zones', {
+  code: text('code').primaryKey(),
+  city: text('city').notNull(),
+  nameAr: text('name_ar').notNull(),
+  nameEn: text('name_en').notNull(),
+  districts: text('districts').array().notNull().default(sql`'{}'`),
+  fee: integer('fee').notNull(),
+  minLeadHours: integer('min_lead_hours').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  sort: integer('sort').notNull().default(0),
+}, (t) => [index('delivery_zones_city_idx').on(t.city)])

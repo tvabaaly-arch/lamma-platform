@@ -12,6 +12,7 @@ import {
 import { db, schema } from '../db/client'
 import { assetBase } from '../config'
 import { toSar } from '../lib/money'
+import { refreshZones } from './delivery'
 
 type MerchantRow = typeof schema.merchants.$inferSelect
 type ProductRow = typeof schema.products.$inferSelect
@@ -84,6 +85,7 @@ export const isMerchantActive = (id: string) => merchantState.get(id)?.status ==
 export const isListed = (p: Product) => activeIds.has(p.id) && !p.hidden && isMerchantActive(p.merchant)
 
 export async function refreshCatalog() {
+  await refreshZones()
   const [mRows, pRows, cRows] = await Promise.all([
     db.select().from(schema.merchants).orderBy(asc(schema.merchants.createdAt)),
     db.select().from(schema.products).orderBy(asc(schema.products.createdAt)),

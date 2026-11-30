@@ -9,6 +9,8 @@ import { E } from '../lib/errors'
 import { safeEqual } from '../lib/crypto'
 import { bus, type LammaEvent } from '../lib/events'
 import { safeReturnUrl } from '../services/payments'
+import { allZones } from '../services/delivery'
+import { toSar } from '../lib/money'
 import * as orders from '../services/orders'
 
 const zCreateOrder = z.object({
@@ -56,14 +58,18 @@ async function orderForToken(id: string, token: string | undefined) {
 export const orderRoutes = new Hono<AppEnv>()
   /* ---- pricing & delivery (public) ---- */
   .post('/cart/quote', v('json', z.object({
-    items: z.array(zCartItem).max(40), city: zCity.optional(), promoCode: z.string().trim().max(30).optional(), date: zDate.optional(), slot: zSlot.optional(),
+    items: z.array(zCartItem).max(40), city: zCity.optional(), district: z.string().trim().max(80).optional(), promoCode: z.string().trim().max(30).optional(), date: zDate.optional(), slot: zSlot.optional(),
   })), async (c) => {
     const { items, ...opts } = c.req.valid('json')
     return c.json(await orders.quote(items, opts))
   })
-  .post('/delivery/slots', v('json', z.object({ items: z.array(zCartItem).max(40), days: z.number().int().min(1).max(30).default(14) })), async (c) => {
-    const { items, days } = c.req.valid('json')
-    const q = await orders.quote(items, {})
+  .get('/delivery/zones', v('query', z.object({ city: zCity.optional() })), (c) => {
+    const city = c.req.valid('query').city
+    return c.json({ items: allZones().filter((z) => z.active && (!city || z.city === city)).map((z) => ({ code: z.code, city: z.city, name: { ar: z.nameAr, en: z.nameEn }, districts: z.districts, fee: toSar(z.fee), minLeadHours: z.minLeadHours })) })
+  })
+  .post('/delivery/slots', v('json', z.object({ items: z.array(zCartItem).max(40), city: zCity.optional(), district: z.string().trim().max(80).optional(), days: z.number().int().min(1).max(30).default(14) })), async (c) => {
+    const { items, days, city, district } = c.req.valid('json')
+    const q = await orders.quote(items, { city, district })
     return c.json({ maxLeadHours: q.maxLeadHours, days: orders.availableSlots(q.maxLeadHours, days) })
   })
   .post('/promo/validate', rateLimit('promo', 30, 60e3), v('json', z.object({ code: z.string().trim().min(1).max(30), items: z.array(zCartItem).max(40).default([]) })), async (c) => {

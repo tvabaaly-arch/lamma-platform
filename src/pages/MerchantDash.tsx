@@ -19,9 +19,10 @@ const NEXT_ACTION: Partial<Record<SubStatus, { ar: string; en: string }>> = {
   preparing: { ar: 'جاهز للتوصيل', en: 'Mark ready' },
   ready: { ar: 'تسليم للمندوب', en: 'Hand to courier' },
   out: { ar: 'تأكيد التوصيل', en: 'Confirm delivered' },
+  exception: { ar: 'إعادة محاولة التوصيل', en: 'Retry delivery' },
 }
 export const STATUS_TONE: Record<SubStatus, string> = {
-  rejected: 'bg-ink/10 text-ink/60', cancelled: 'bg-ink/10 text-ink/60',
+  rejected: 'bg-ink/10 text-ink/60', cancelled: 'bg-ink/10 text-ink/60', exception: 'bg-blush-100 text-blush-700',
   placed: 'bg-blush-100 text-blush-700', accepted: 'bg-gold/20 text-cocoa', preparing: 'bg-gold/30 text-cocoa',
   ready: 'bg-green/10 text-green', out: 'bg-green/15 text-green', delivered: 'bg-green text-cream-50',
 }

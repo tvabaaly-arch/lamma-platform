@@ -1,6 +1,6 @@
 import { isoLocal, parseLocal } from '../lib/dates'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CITIES, OCCASIONS, merchantById, productById, productCities, type CityId, type OccasionId } from '../data/catalog'
 import { useI18n } from '../lib/i18n'
@@ -52,8 +52,21 @@ export default function Checkout() {
   // One key per checkout: double clicks and network retries can never create two orders.
   const idemKey = useRef(`co-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`)
 
-  const t = cartTotals(cart, overrides)
-  const discount = promoOn ? Math.round(t.subtotal * promoOn.pct) : 0
+  const tLocal = cartTotals(cart, overrides)
+  const discountLocal = promoOn ? Math.round(tLocal.subtotal * promoOn.pct) : 0
+  // Live API: show the server's quote (zone delivery fee, validated discount) so the total shown is what is charged.
+  const [sq, setSq] = useState<{ subtotal: number; delivery: number; discount: number; total: number; zone: { name: { ar: string; en: string } } | null } | null>(null)
+  const cartKey = JSON.stringify(cart.map((c) => [c.productId, c.variant, c.qty]))
+  useEffect(() => {
+    if (!apiMode || !cart.length) return
+    const h = setTimeout(() => {
+      api.quote({ items: cart.map(({ key: _k, ...ln }) => ln), city: r.city, district: r.district || undefined, promoCode: promoOn?.code })
+        .then((q) => setSq(q)).catch(() => {})
+    }, 300)
+    return () => clearTimeout(h)
+  }, [cartKey, r.city, r.district, promoOn?.code])
+  const t = apiMode && sq ? { ...tLocal, subtotal: sq.subtotal, delivery: sq.delivery, total: sq.total } : tLocal
+  const discount = apiMode && sq ? sq.discount : discountLocal
   const applyPromo = async () => {
     const code = promo.trim().toUpperCase()
     if (!code) return
@@ -296,7 +309,7 @@ export default function Checkout() {
             </ul>
             <div className="mt-5 space-y-1.5 border-t border-green/10 pt-4 text-sm">
               <div className="flex justify-between text-ink/60"><span>{tx('المجموع الفرعي', 'Subtotal')}</span><span className="tabular">{money(t.subtotal)}</span></div>
-              <div className="flex justify-between text-ink/60"><span>{tx('التوصيل', 'Delivery')}</span><span className="tabular">{money(t.delivery)}</span></div>
+              <div className="flex justify-between text-ink/60"><span>{tx('التوصيل', 'Delivery')}{apiMode && sq?.zone ? <span className="ms-1 text-xs text-ink/45">· {l(sq.zone.name)}</span> : null}</span><span className="tabular">{money(t.delivery)}</span></div>
               {discount > 0 && <div className="flex justify-between text-green"><span>{tx('الخصم', 'Discount')}</span><span className="tabular">−{money(discount)}</span></div>}
               <div className="flex justify-between pt-2 text-lg font-semibold text-green"><span>{tx('الإجمالي', 'Total')}</span><span className="tabular">{money(t.subtotal + t.delivery - discount)}</span></div>
               <p className="text-[11px] text-ink/45">{tx('شامل ضريبة القيمة المضافة ١٥٪ · أسعار تجريبية', 'Incl. 15% VAT · demo prices')}</p>

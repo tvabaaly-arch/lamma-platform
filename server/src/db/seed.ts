@@ -73,6 +73,7 @@ export async function seed({ withOrders = true, log = true } = {}) {
       hidden: !!p.hidden, createdAt: new Date(p.created),
     })))
   }
+  await db.insert(schema.inventoryMovements).values(STATIC_PRODUCTS.map((p) => ({ productId: p.id, delta: p.stock, reason: 'opening_balance', stockAfter: p.stock })).filter((m) => m.delta > 0))
   await db.insert(schema.users).values([
     { phone: DEMO.admin.phone, name: DEMO.admin.name, role: 'admin' as const, adminRole: 'super' as const, isDemo: true },
     ...STATIC_MERCHANTS.map((m, i) => ({ phone: DEMO.merchantPhone(i), name: `فريق ${m.name.ar}`, role: 'merchant' as const, merchantId: m.id, isDemo: true })),

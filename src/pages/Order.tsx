@@ -18,6 +18,7 @@ import { useLiveOrder } from '../lib/sync'
 export const STATUS_LABEL: Record<SubStatus, { ar: string; en: string; d: { ar: string; en: string } }> = {
   rejected: { ar: 'اعتذر المتجر', en: 'Declined by store', d: { ar: 'سيُعاد مبلغ هذا الجزء', en: 'This part will be refunded' } },
   cancelled: { ar: 'ملغي', en: 'Cancelled', d: { ar: 'تم إلغاء الطلب', en: 'The order was cancelled' } },
+  exception: { ar: 'تعذّر التسليم', en: 'Delivery issue', d: { ar: 'سيتواصل المتجر لإعادة المحاولة', en: 'The store will arrange another attempt' } },
   placed: { ar: 'تم استلام الطلب', en: 'Order placed', d: { ar: 'وصل طلبك للمتجر', en: 'Your order reached the merchant' } },
   accepted: { ar: 'قبِل المتجر الطلب', en: 'Accepted', d: { ar: 'المتجر أكد الطلب', en: 'The merchant confirmed it' } },
   preparing: { ar: 'قيد التجهيز', en: 'Preparing', d: { ar: 'نجهز الفرحة بعناية', en: 'Crafting it with care' } },
@@ -153,6 +154,7 @@ export function OrderPage() {
                   <div className="flex items-center gap-2"><I.store size={18} className="text-gold-700" /><span className="font-medium text-green">{l(merchantById(mid).name)}</span></div>
                   <div className="flex items-center gap-3">
                     <span className="rounded-full bg-white px-3 py-1 text-[13px] text-green">{l(STATUS_LABEL[s.status])}</span>
+                    {s.delivery?.trackingUrl && <a href={s.delivery.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] text-cocoa underline underline-offset-2">{tx(`تتبع الشحنة${s.delivery.courierName ? ` · ${s.delivery.courierName}` : ''}`, `Track shipment${s.delivery.courierName ? ` · ${s.delivery.courierName}` : ''}`)}</a>}
                     {(!apiMode || role === 'admin') && <button onClick={() => { setMerchant(mid); nav('/dashboard/merchant') }} className="text-[12px] text-cocoa underline-offset-2 hover:underline">{tx('افتح لوحة التاجر', 'Open merchant hub')}</button>}
                   </div>
                 </li>

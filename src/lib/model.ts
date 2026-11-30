@@ -8,7 +8,8 @@ export type StatusId = 'placed' | 'accepted' | 'preparing' | 'ready' | 'out' | '
 export const STATUS_FLOW: StatusId[] = ['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered']
 /** Final states that only happen with the live API (a store rejects, or the order is cancelled). */
 export type ClosedStatus = 'rejected' | 'cancelled'
-export type SubStatus = StatusId | ClosedStatus
+/** `exception` = a delivery attempt failed (store retries, or support cancels and refunds). */
+export type SubStatus = StatusId | ClosedStatus | 'exception'
 export const isClosed = (s: string): s is ClosedStatus => s === 'rejected' || s === 'cancelled'
 
 export type CartLine = {
@@ -33,7 +34,7 @@ export type Order = {
   surprise: boolean
   payment: string
   totals: { subtotal: number; delivery: number; discount: number; total: number }
-  sub: Record<string, { status: SubStatus; history: { status: SubStatus; at: number }[] }>
+  sub: Record<string, { status: SubStatus; history: { status: SubStatus; at: number }[]; delivery?: { courierName?: string | null; trackingUrl?: string | null; trackingRef?: string | null; exceptionReason?: string | null; attempts?: number } }>
   occasion?: OccasionId
   revealed?: boolean
   /* Present on orders loaded from the API */
@@ -99,6 +100,7 @@ export function cartTotals(cart: CartLine[], overrides: Record<string, Override>
 export function orderStatus(o: Order): SubStatus {
   const open = Object.values(o.sub).filter((x) => !isClosed(x.status))
   if (!open.length) return Object.values(o.sub).some((x) => x.status === 'rejected') ? 'rejected' : 'cancelled'
+  if (open.some((x) => x.status === 'exception')) return 'exception'
   return STATUS_FLOW[Math.min(...open.map((x) => STATUS_FLOW.indexOf(x.status as StatusId)))]
 }
 
