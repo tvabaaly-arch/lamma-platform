@@ -13,6 +13,7 @@ import { refreshCatalog, rowToMerchant } from '../services/catalog'
 import { publicUser } from '../services/auth'
 import * as orders from '../services/orders'
 import { adminStats } from '../services/stats'
+import { refundOrder, paymentsFor } from '../services/payments'
 import { onMerchantApproved } from '../services/notify'
 
 async function catalogChanged() {
@@ -119,7 +120,7 @@ export const adminRoutes = new Hono<AppEnv>()
 
   /* ---- orders ---- */
   .get('/orders', requireAdmin('orders.read'), v('query', z.object({
-    payment: z.enum(['pending', 'paid', 'failed', 'refunded', 'expired']).optional(), merchant: z.string().optional(),
+    payment: z.enum(['pending', 'paid', 'failed', 'refunded', 'expired', 'partially_refunded']).optional(), merchant: z.string().optional(),
     q: z.string().trim().max(40).optional(), limit: z.coerce.number().int().min(1).max(200).default(50),
   })), async (c) => {
     const { payment, merchant, q, limit } = c.req.valid('query')
@@ -141,6 +142,21 @@ export const adminRoutes = new Hono<AppEnv>()
     await orders.cancelOrder(c.req.param('id'), userOf(c).sub, { admin: true })
     await audit(c, { action: 'order.cancel', entityType: 'order', entityId: c.req.param('id') })
     return c.json({ order: await orders.loadOrder(c.req.param('id'), 'admin') })
+  })
+
+  /** Refund the remainder, one store's part (subOrderId) or a custom amount (SAR). */
+  .post('/orders/:id/refunds', requireAdmin('refunds.manage'), v('json', z.object({
+    amount: z.number().positive().max(1_000_000).optional(), subOrderId: z.number().int().positive().optional(), reason: z.string().trim().min(3).max(300),
+  })), async (c) => {
+    const b = c.req.valid('json')
+    const id = c.req.param('id')
+    const r = await refundOrder(id, { amount: b.amount !== undefined ? toHalalas(b.amount) : undefined, subOrderId: b.subOrderId, reason: b.reason, requestedBy: userOf(c).sub })
+    await audit(c, { action: 'order.refund', entityType: 'order', entityId: id, after: { amount: toSar(r.amount), subOrderId: b.subOrderId ?? null, reason: b.reason, status: r.status } })
+    return c.json({ refund: { id: r.id, amount: toSar(r.amount), status: r.status }, order: await orders.loadOrder(id, 'admin') }, 201)
+  })
+  .get('/orders/:id/payments', requireAdmin('refunds.manage'), async (c) => {
+    const rows = await paymentsFor(c.req.param('id'))
+    return c.json({ items: rows.map(({ checkoutToken: _t, ...p }) => ({ ...p, amount: toSar(p.amount), createdAt: p.createdAt.getTime(), paidAt: p.paidAt?.getTime() ?? null })) })
   })
 
   /* ---- users ---- */

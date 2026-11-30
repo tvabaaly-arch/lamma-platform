@@ -6,7 +6,7 @@ import { PRODUCTS, productById, merchantById, type CityId, type OccasionId, type
 export type Lang = 'ar' | 'en'
 export * from './model'
 import { STATUS_FLOW, unitPrice, type StatusId, type CartLine, type OrderLine, type Order, type Brief, type Override } from './model'
-import { api, apiMode, type Role } from './api'
+import { api, apiMode, paymentReturnUrl, type Role } from './api'
 
 export type NewOrder = Omit<Order, 'id' | 'createdAt' | 'sub' | 'lines'> & { lines: CartLine[]; promoCode?: string }
 
@@ -38,7 +38,7 @@ type State = {
   logout: () => void
   placeOrder: (o: NewOrder) => Order
   /** Demo: places the order locally. API mode: creates it on the server and confirms the (demo) payment. */
-  placeOrderAsync: (o: NewOrder) => Promise<Order>
+  placeOrderAsync: (o: NewOrder, idempotencyKey?: string) => Promise<Order>
   advance: (orderId: string, merchantId: string, to?: StatusId) => void
   markRevealed: (orderId: string) => void
   setOverride: (pid: string, o: Override) => void
@@ -157,7 +157,7 @@ export const useStore = create<State>()(
         set({ orders: [order, ...get().orders], cart: [], overrides })
         return order
       },
-      placeOrderAsync: async (o) => {
+      placeOrderAsync: async (o, idempotencyKey) => {
         if (!apiMode) {
           await new Promise((r) => setTimeout(r, 1600))
           return get().placeOrder(o)
@@ -166,8 +166,12 @@ export const useStore = create<State>()(
           lines: o.lines.map(({ productId, variant, qty, note, bundle }) => ({ productId, variant, qty, ...(note ? { note } : {}), ...(bundle ? { bundle } : {}) })),
           recipient: o.recipient, sender: o.sender, delivery: o.delivery, card: o.card, surprise: o.surprise,
           ...(o.occasion ? { occasion: o.occasion } : {}), ...(o.promoCode ? { promoCode: o.promoCode } : {}), payment: o.payment,
-        })
-        if (payment.kind === 'redirect' && payment.url) { window.location.href = payment.url; return order }
+          returnUrl: paymentReturnUrl(),
+        }, idempotencyKey)
+        set({ orders: [order, ...get().orders.filter((x) => x.id !== order.id)], cart: [] })
+        // Hosted payment page (sandbox / real gateway): the customer comes back to the order page.
+        if (payment?.kind === 'redirect' && payment.url) { window.location.href = payment.url; return order }
+        if (!payment) return order // already paid (replayed checkout)
         const paid = (await api.orders.pay(order.id)).order
         set({ orders: [paid, ...get().orders.filter((x) => x.id !== paid.id)], cart: [] })
         return paid

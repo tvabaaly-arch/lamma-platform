@@ -18,6 +18,7 @@ import { merchantRoutes } from './routes/merchant'
 import { adminRoutes } from './routes/admin'
 import { applicationRoutes } from './routes/applications'
 import { uploadRoutes } from './routes/uploads'
+import { webhookRoutes, sandboxRoutes } from './routes/payments'
 import { payments } from './providers/payments'
 import { sms } from './providers/sms'
 
@@ -29,7 +30,7 @@ export function createApp() {
   app.use(secureHeaders({ crossOriginResourcePolicy: 'cross-origin' }))
   app.use('/api/*', cors({
     origin: (o) => (origins.includes(o) ? o : null),
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Merchant-Id', 'If-None-Match'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Merchant-Id', 'If-None-Match', 'Idempotency-Key'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     exposeHeaders: ['ETag', 'Retry-After'],
     maxAge: 600,
@@ -53,7 +54,9 @@ export function createApp() {
     .route('/admin', adminRoutes)
     .route('/merchant-applications', applicationRoutes)
     .route('/uploads', uploadRoutes)
+    .route('/webhooks', webhookRoutes)
   app.route('/api/v1', api)
+  app.route('/sandbox', sandboxRoutes)
 
   // Product photography bundled with the web app, and merchant uploads.
   app.use('/static/*', serveDir(path.resolve(config.STATIC_DIR), '/static/', 7 * 86400))

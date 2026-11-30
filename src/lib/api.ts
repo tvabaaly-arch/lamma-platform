@@ -45,7 +45,7 @@ async function tryRefresh() {
   return refreshing
 }
 
-type Opts = { body?: unknown; merchantId?: string; auth?: boolean; etag?: string }
+type Opts = { body?: unknown; merchantId?: string; auth?: boolean; etag?: string; headers?: Record<string, string> }
 export async function request<T>(method: string, path: string, o: Opts = {}): Promise<T> {
   const go = () => {
     const headers: Record<string, string> = {}
@@ -53,6 +53,7 @@ export async function request<T>(method: string, path: string, o: Opts = {}): Pr
     if (session && o.auth !== false) headers.authorization = `Bearer ${session.accessToken}`
     if (o.merchantId) headers['x-merchant-id'] = o.merchantId
     if (o.etag) headers['if-none-match'] = o.etag
+    if (o.headers) Object.assign(headers, o.headers)
     return fetch(`${API_URL}/api/v1${path}`, { method, headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined })
   }
   let res: Response
@@ -73,7 +74,10 @@ const put = <T>(p: string, body: unknown = {}, o: Opts = {}) => request<T>('PUT'
 const patch = <T>(p: string, body: unknown = {}, o: Opts = {}) => request<T>('PATCH', p, { ...o, body })
 const del = <T>(p: string, o?: Opts) => request<T>('DELETE', p, o)
 
-export type PaymentStart = { provider: string; demo: boolean; kind: 'confirm' | 'redirect'; url?: string }
+export type PaymentStart = { provider: string; demo: boolean; test: boolean; paymentId: string; kind: 'confirm' | 'redirect'; url?: string }
+
+/** Where a hosted payment page sends the customer back (the order id is appended by the API). */
+export const paymentReturnUrl = () => `${location.origin}${location.pathname}#/order/`
 
 export const api = {
   bootstrap: () => get<any>('/catalog/bootstrap'),
@@ -107,7 +111,9 @@ export const api = {
   orders: {
     list: () => get<{ items: Order[] }>('/orders'),
     get: (id: string) => get<{ order: Order }>(`/orders/${encodeURIComponent(id)}`),
-    create: (body: unknown) => post<{ order: Order; payment: PaymentStart }>('/orders', body),
+    /** `idempotencyKey`: the same key for retries of one checkout never creates a second order. */
+    create: (body: unknown, idempotencyKey?: string) => post<{ order: Order; payment: PaymentStart | null; replayed: boolean }>('/orders', body, idempotencyKey ? { headers: { 'idempotency-key': idempotencyKey } } : {}),
+    retryPayment: (id: string, returnUrl: string) => post<{ payment: PaymentStart }>(`/orders/${encodeURIComponent(id)}/payments`, { returnUrl }),
     pay: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/pay`),
     cancel: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`),
     surprise: (id: string, token: string) => get<{ order: Order }>(`/surprise/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`, { auth: false }),

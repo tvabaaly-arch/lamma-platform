@@ -1,6 +1,6 @@
 import { isoLocal, parseLocal } from '../lib/dates'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CITIES, OCCASIONS, merchantById, productById, productCities, type CityId, type OccasionId } from '../data/catalog'
 import { useI18n } from '../lib/i18n'
@@ -49,6 +49,8 @@ export default function Checkout() {
   const [promoOn, setPromoOn] = useState<{ code: string; pct: number } | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [processing, setProcessing] = useState(false)
+  // One key per checkout: double clicks and network retries can never create two orders.
+  const idemKey = useRef(`co-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`)
 
   const t = cartTotals(cart, overrides)
   const discount = promoOn ? Math.round(t.subtotal * promoOn.pct) : 0
@@ -103,7 +105,7 @@ export default function Checkout() {
         surprise, payment: pay, occasion: occ,
         totals: { subtotal: t.subtotal, delivery: t.delivery, discount, total: t.subtotal + t.delivery - discount },
         ...(promoOn ? { promoCode: promoOn.code } : {}),
-      })
+      }, idemKey.current)
       nav(`/order/${o.id}`, { state: { fresh: true } })
     } catch (e) {
       setProcessing(false)

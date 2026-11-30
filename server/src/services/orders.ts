@@ -7,6 +7,7 @@ import { localPhone } from '../lib/phone'
 import { riyadhTime, riyadhToday, addDays } from '../lib/time'
 import { publish } from '../lib/events'
 import { payments } from '../providers/payments'
+import { startPayment, actionBody, confirmPayment, refundInTx, subOrderValue, refundsFor, PAID_STATES } from './payments'
 import { config } from '../config'
 import { onOrderPaid, onStatusChanged } from './notify'
 import { SLOTS, STATUS_FLOW, DELIVERY_PER_MERCHANT, type StatusId } from '../../../src/lib/model'
@@ -145,8 +146,28 @@ export type CreateOrderInput = {
   paymentMethod: string
 }
 
-export async function createOrder(userId: string, input: CreateOrderInput) {
-  const result = await db.transaction(async (tx) => {
+/** Postgres error code, whether thrown directly or wrapped by the ORM. */
+const pgCode = (e: unknown) => (e as { code?: string }).code ?? (e as { cause?: { code?: string } }).cause?.code
+
+async function existingByKey(userId: string, key: string) {
+  const [o] = await db.select().from(schema.orders).where(and(eq(schema.orders.userId, userId), eq(schema.orders.idempotencyKey, key)))
+  return o
+}
+
+/** Payment step for an existing order (used for idempotent replays and payment retries). */
+export async function paymentActionFor(o: typeof schema.orders.$inferSelect, returnUrl?: string | null) {
+  if (o.paymentStatus !== 'pending') return null
+  const { payment, action } = await startPayment(o, returnUrl)
+  return actionBody(action, payment.id)
+}
+
+export async function createOrder(userId: string, input: CreateOrderInput, opts: { idempotencyKey?: string; returnUrl?: string | null } = {}) {
+  if (opts.idempotencyKey) {
+    const prev = await existingByKey(userId, opts.idempotencyKey)
+    if (prev) return { orderId: prev.id, replayed: true, payment: await paymentActionFor(prev, opts.returnUrl) }
+  }
+  let result: { id: string; total: number }
+  try { result = await db.transaction(async (tx) => {
     const q = await quote(input.lines, { city: input.recipient.city, promoCode: input.promoCode, date: input.deliveryDate, slot: input.deliverySlot }, tx)
     if (q.problems.length) throw E.badRequest('cart_invalid', 'تعذر إتمام الطلب، راجع السلة', 'The order cannot be placed — please review the cart', q.problems)
 
@@ -174,7 +195,7 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
       occasion: input.occasion ?? null, promoCode: q.promo?.code ?? null,
       paymentMethod: input.paymentMethod, paymentProvider: payments.name, paymentStatus: 'pending',
       subtotal: toHalalas(q.subtotal), deliveryFee: toHalalas(q.delivery), discount: toHalalas(q.discount), total: toHalalas(q.total),
-      createdAt: now,
+      idempotencyKey: opts.idempotencyKey ?? null, createdAt: now,
     })
     await tx.insert(schema.orderItems).values(q.lines.map((l) => ({
       orderId: id, merchantId: l.merchantId, productId: l.productId, nameAr: l.name.ar, nameEn: l.name.en,
@@ -189,37 +210,33 @@ export async function createOrder(userId: string, input: CreateOrderInput) {
     }))
     await tx.insert(schema.orderEvents).values({ orderId: id, status: 'created', actorUserId: userId, at: now })
     return { id, total: q.total }
-  })
+  }) } catch (e) {
+    // Two identical requests raced: the unique (user, key) index let only one through — return that order.
+    if (opts.idempotencyKey && pgCode(e) === '23505') {
+      const prev = await existingByKey(userId, opts.idempotencyKey)
+      if (prev) return { orderId: prev.id, replayed: true, payment: await paymentActionFor(prev, opts.returnUrl) }
+    }
+    throw e
+  }
   await refreshCatalog()
   await publish({ type: 'catalog.changed', at: new Date().toISOString() })
-  const payment = await payments.start({ id: result.id, total: result.total, method: input.paymentMethod })
-  return { orderId: result.id, payment }
+  const [order] = await db.select().from(schema.orders).where(eq(schema.orders.id, result.id))
+  return { orderId: result.id, replayed: false, payment: await paymentActionFor(order, opts.returnUrl) }
 }
 
 /* ---------------------------------------------------------------- payment */
 
+/** Demo provider only: confirm the latest payment attempt instantly (nothing is charged). */
 export async function payOrder(orderId: string, userId: string) {
   const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId))
   if (!o || o.userId !== userId) throw E.notFound('order')
-  if (o.paymentStatus === 'paid') return { alreadyPaid: true }
+  if ((PAID_STATES as readonly string[]).includes(o.paymentStatus)) return { alreadyPaid: true }
+  if (payments.name !== 'demo') throw E.conflict('use_checkout', 'أكمل الدفع من صفحة الدفع', 'Complete payment on the checkout page (this endpoint is for the demo provider)')
   if (o.paymentStatus !== 'pending') throw E.conflict('payment_closed', 'لا يمكن دفع هذا الطلب', `This order can't be paid (${o.paymentStatus})`)
-  const r = await payments.confirm({ id: o.id, total: toSar(o.total) })
-  if (!r.ok) {
-    await db.update(schema.orders).set({ paymentStatus: 'failed' }).where(eq(schema.orders.id, o.id))
-    throw E.badRequest('payment_failed', 'فشل الدفع', `Payment failed: ${r.reason}`)
-  }
-  const now = new Date()
-  const updated = await db.update(schema.orders).set({ paymentStatus: 'paid', paymentRef: r.ref, paidAt: now })
-    .where(and(eq(schema.orders.id, o.id), eq(schema.orders.paymentStatus, 'pending'))).returning({ id: schema.orders.id })
-  if (!updated.length) return { alreadyPaid: true }
-  const subs = await db.select().from(schema.subOrders).where(eq(schema.subOrders.orderId, o.id))
-  await db.insert(schema.orderEvents).values([
-    { orderId: o.id, status: 'paid', actorUserId: userId, at: now },
-    ...subs.map((s) => ({ orderId: o.id, merchantId: s.merchantId, status: 'placed', at: now })),
-  ])
-  await publish({ type: 'order.paid', orderId: o.id, merchantIds: subs.map((s) => s.merchantId), at: now.toISOString() })
-  void onOrderPaid(o.id)
-  return { alreadyPaid: false }
+  let [attempt] = await db.select().from(schema.payments).where(and(eq(schema.payments.orderId, o.id), eq(schema.payments.status, 'requires_action'))).limit(1)
+  if (!attempt) attempt = (await startPayment(o)).payment
+  const r = await confirmPayment(attempt.id, `demo_${randomToken(9)}`, userId)
+  return { alreadyPaid: r.already }
 }
 
 /* ---------------------------------------------------------------- status changes */
@@ -250,7 +267,7 @@ export async function setSubStatus(orderId: string, merchantId: string, to: SubS
     if (!o) throw E.notFound('order')
     const [s] = await tx.select().from(schema.subOrders).where(and(eq(schema.subOrders.orderId, orderId), eq(schema.subOrders.merchantId, merchantId)))
     if (!s) throw E.notFound('order')
-    if (o.paymentStatus !== 'paid' && !opts.force) throw E.conflict('not_paid', 'الطلب لم يُدفع بعد', 'This order has not been paid yet')
+    if (!(PAID_STATES as readonly string[]).includes(o.paymentStatus) && !opts.force) throw E.conflict('not_paid', 'الطلب لم يُدفع بعد', 'This order has not been paid yet')
     if (CLOSED.includes(s.status)) throw E.conflict('order_closed', 'هذا الطلب مغلق', `This order is ${s.status}`)
     const cur = s.status as StatusId
     const target: SubStatus | undefined = to ?? NEXT[cur].find((x) => x !== 'rejected')
@@ -263,8 +280,9 @@ export async function setSubStatus(orderId: string, merchantId: string, to: SubS
     await tx.insert(schema.orderEvents).values({ orderId, merchantId, status: target, actorUserId, note: opts.note ?? null, at: now })
     if (target === 'rejected' || target === 'cancelled') {
       await restoreStock(tx, orderId, merchantId)
-      const refund = s.subtotal + s.deliveryFee
-      await tx.insert(schema.orderEvents).values({ orderId, merchantId, status: 'refund_due', note: `SAR ${toSar(refund)}`, at: now })
+      // The customer gets this store's part back (items + delivery − its share of the discount).
+      if ((PAID_STATES as readonly string[]).includes(o.paymentStatus))
+        await refundInTx(tx, o, { amount: subOrderValue(o, s), reason: `${target}:${merchantId}`, requestedBy: actorUserId, subOrderId: s.id })
     }
     return { status: target, changed: true, at: now }
   })
@@ -293,12 +311,13 @@ export async function cancelOrder(orderId: string, userId: string, opts: { admin
     }
     if (o.promoCode && o.paymentStatus === 'pending')
       await tx.update(schema.promoCodes).set({ usedCount: dsql`greatest(${schema.promoCodes.usedCount} - 1, 0)` }).where(eq(schema.promoCodes.code, o.promoCode))
-    let paymentStatus = o.paymentStatus
-    if (o.paymentStatus === 'paid') {
-      const r = await payments.refund({ id: o.id, paymentRef: o.paymentRef }, toSar(o.total))
-      if (r.ok) paymentStatus = 'refunded'
-    } else if (o.paymentStatus === 'pending') paymentStatus = 'expired'
-    await tx.update(schema.orders).set({ cancelledAt: now, paymentStatus }).where(eq(schema.orders.id, orderId))
+    if ((PAID_STATES as readonly string[]).includes(o.paymentStatus) && o.total > o.refundedAmount) {
+      await refundInTx(tx, o, { amount: o.total - o.refundedAmount, reason: opts.admin ? 'cancelled_by_admin' : 'cancelled_by_customer', requestedBy: userId })
+    } else if (o.paymentStatus === 'pending') {
+      o.paymentStatus = 'expired'
+      await tx.update(schema.payments).set({ status: 'cancelled', updatedAt: now }).where(and(eq(schema.payments.orderId, orderId), eq(schema.payments.status, 'requires_action')))
+    }
+    await tx.update(schema.orders).set({ cancelledAt: now, paymentStatus: o.paymentStatus }).where(eq(schema.orders.id, orderId))
     await tx.insert(schema.orderEvents).values({ orderId, status: 'cancelled', actorUserId: userId, at: now })
     return { merchantIds: open.map((s) => s.merchantId), at: now }
   })
@@ -328,14 +347,20 @@ type View = 'owner' | 'merchant' | 'admin' | 'public'
 /** Load orders with items, sub-orders and history in 4 queries. */
 export async function loadOrders(ids: string[], view: View, merchantId?: string) {
   if (!ids.length) return []
-  const [os, items, subs, events] = await Promise.all([
+  const [os, items, subs, events, refundRows] = await Promise.all([
     db.select().from(schema.orders).where(inArray(schema.orders.id, ids)),
     db.select().from(schema.orderItems).where(inArray(schema.orderItems.orderId, ids)),
     db.select().from(schema.subOrders).where(inArray(schema.subOrders.orderId, ids)),
     db.select().from(schema.orderEvents).where(inArray(schema.orderEvents.orderId, ids)).orderBy(schema.orderEvents.at, schema.orderEvents.id),
+    view === 'public' ? Promise.resolve([]) : refundsFor(ids),
   ])
   const byId = new Map(os.map((o) => [o.id, o]))
-  return ids.map((id) => byId.get(id)).filter(Boolean).map((o) => serializeOrder(o!, items.filter((i) => i.orderId === o!.id), subs.filter((s) => s.orderId === o!.id), events.filter((e) => e.orderId === o!.id), view, merchantId))
+  return ids.map((id) => byId.get(id)).filter(Boolean).map((o) => {
+    const base = serializeOrder(o!, items.filter((i) => i.orderId === o!.id), subs.filter((s) => s.orderId === o!.id), events.filter((e) => e.orderId === o!.id), view, merchantId)
+    if (view !== 'owner' && view !== 'admin') return base
+    const rf = refundRows.filter((r) => r.orderId === o!.id)
+    return { ...base, refundedAmount: toSar(o!.refundedAmount), refunds: rf.map((r) => ({ id: r.id, amount: toSar(r.amount), reason: r.reason, status: r.status, subOrderId: r.subOrderId, createdAt: r.createdAt.getTime() })) }
+  })
 }
 
 export async function loadOrder(id: string, view: View, merchantId?: string) {
@@ -358,7 +383,7 @@ export function serializeOrder(o: OrderRow, items: ItemRow[], subs: SubRow[], ev
   for (const s of subs.filter((x) => mine(x.merchantId))) {
     const placedAt = o.paidAt ?? o.createdAt
     const history = [{ status: 'placed', at: placedAt.getTime() }, ...events
-      .filter((e) => e.merchantId === s.merchantId && e.status !== 'placed' && e.status !== 'refund_due')
+      .filter((e) => e.merchantId === s.merchantId && e.status !== 'placed' && e.status !== 'refund_due' && e.status !== 'refund')
       .map((e) => ({ status: e.status, at: e.at.getTime() }))]
     sub[s.merchantId] = {
       status: s.status, history,

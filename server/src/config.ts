@@ -26,7 +26,8 @@ const schema = z.object({
   UPLOAD_DIR: z.string().default('./uploads'),
   SMS_PROVIDER: z.enum(['console']).default('console'),
   OTP_DEV_CODE: z.string().regex(/^\d{4}$/).optional().or(z.literal('').transform(() => undefined)),
-  PAYMENT_PROVIDER: z.enum(['demo']).default('demo'),
+  PAYMENT_PROVIDER: z.enum(['demo', 'sandbox']).default('demo'),
+  SANDBOX_WEBHOOK_SECRET: z.string().min(16).default('lamma-sandbox-webhook-secret-dev'),
   UNPAID_ORDER_TTL_MIN: z.coerce.number().int().positive().default(30),
 })
 
@@ -42,6 +43,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (c.NODE_ENV === 'production') {
     if (c.JWT_SECRET === DEV_SECRET) throw new Error('JWT_SECRET must be set in production')
     if (c.OTP_DEV_CODE) throw new Error('OTP_DEV_CODE must not be set in production')
+    if (c.PAYMENT_PROVIDER === 'demo') throw new Error('The demo payment provider is not allowed in production (use sandbox for staging, or a real provider)')
   }
   return c
 }

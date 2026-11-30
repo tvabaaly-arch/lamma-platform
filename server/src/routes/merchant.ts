@@ -112,7 +112,7 @@ export const merchantRoutes = new Hono<AppEnv>()
     limit: z.coerce.number().int().min(1).max(200).default(100),
   })), async (c) => {
     const { status, limit } = c.req.valid('query')
-    const where = [eq(schema.subOrders.merchantId, mid(c)), inArray(schema.orders.paymentStatus, ['paid', 'refunded'])]
+    const where = [eq(schema.subOrders.merchantId, mid(c)), inArray(schema.orders.paymentStatus, ['paid', 'partially_refunded', 'refunded'])]
     if (status === 'open') where.push(inArray(schema.subOrders.status, ['placed', 'accepted', 'preparing', 'ready', 'out']))
     else if (status) where.push(eq(schema.subOrders.status, status))
     const ids = await db.select({ id: schema.orders.id }).from(schema.subOrders)

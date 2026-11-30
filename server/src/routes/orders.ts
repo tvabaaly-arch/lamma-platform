@@ -8,7 +8,7 @@ import { zCartItem, zCity, zDate, zSlot, zOccasion, zPhone, zPaymentMethod } fro
 import { E } from '../lib/errors'
 import { safeEqual } from '../lib/crypto'
 import { bus, type LammaEvent } from '../lib/events'
-import { payments } from '../providers/payments'
+import { safeReturnUrl } from '../services/payments'
 import * as orders from '../services/orders'
 
 const zCreateOrder = z.object({
@@ -27,6 +27,8 @@ const zCreateOrder = z.object({
   occasion: zOccasion.optional(),
   promoCode: z.string().trim().max(30).optional(),
   payment: zPaymentMethod,
+  /** Where the hosted checkout sends the customer back (must be one of our web origins). The order id is appended. */
+  returnUrl: z.string().url().max(500).optional(),
 })
 
 /** SSE helper: forward bus events matching `filter` until the client disconnects. */
@@ -94,14 +96,27 @@ export const orderRoutes = new Hono<AppEnv>()
   .post('/orders', requireAuth(), rateLimit('orders', 20, 600e3), v('json', zCreateOrder), async (c) => {
     const b = c.req.valid('json')
     const userId = userOf(c).sub
-    const { orderId, payment } = await orders.createOrder(userId, {
+    const key = c.req.header('idempotency-key')
+    if (key !== undefined && !/^[A-Za-z0-9_-]{8,100}$/.test(key)) throw E.badRequest('invalid_idempotency_key', 'مفتاح غير صالح', 'Idempotency-Key must be 8–100 characters (letters, digits, - or _)')
+    const returnUrl = safeReturnUrl(b.returnUrl)
+    if (b.returnUrl && !returnUrl) throw E.badRequest('invalid_return_url', 'رابط العودة غير مسموح', 'returnUrl must be one of the LAMMA web origins')
+    const { orderId, payment, replayed } = await orders.createOrder(userId, {
       lines: b.lines, recipient: b.recipient, senderName: b.sender.name,
       deliveryDate: b.delivery.date, deliverySlot: b.delivery.slot,
       card: { ...b.card, from: b.card.from || b.sender.name }, surprise: b.surprise, occasion: b.occasion,
       promoCode: b.promoCode || undefined, paymentMethod: b.payment,
-    })
-    await db.delete(schema.carts).where(eq(schema.carts.userId, userId))
-    return c.json({ order: await orders.loadOrder(orderId, 'owner'), payment: { provider: payments.name, demo: payments.isDemo, ...payment } }, 201)
+    }, { idempotencyKey: key, returnUrl })
+    if (!replayed) await db.delete(schema.carts).where(eq(schema.carts.userId, userId))
+    return c.json({ order: await orders.loadOrder(orderId, 'owner'), payment, replayed }, replayed ? 200 : 201)
+  })
+  /** New payment attempt for a pending order (e.g. after a declined card). */
+  .post('/orders/:id/payments', requireAuth(), rateLimit('pay-retry', 20, 600e3), v('json', z.object({ returnUrl: z.string().url().max(500).optional() })), async (c) => {
+    const id = c.req.param('id')
+    const [o] = await db.select().from(schema.orders).where(eq(schema.orders.id, id))
+    if (!o || o.userId !== userOf(c).sub) throw E.notFound('order')
+    const payment = await orders.paymentActionFor(o, safeReturnUrl(c.req.valid('json').returnUrl))
+    if (!payment) throw E.conflict('payment_closed', 'لا يمكن دفع هذا الطلب', `This order can't be paid (${o.paymentStatus})`)
+    return c.json({ payment }, 201)
   })
   .get('/orders', requireAuth(), async (c) => {
     return c.json({ items: await orders.loadOrders(await orders.orderIdsForUser(userOf(c).sub), 'owner') })

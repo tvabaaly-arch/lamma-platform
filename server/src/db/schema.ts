@@ -7,7 +7,9 @@ import type { Art, L, VariantGroup } from '../../../src/data/catalog'
 export const userRole = pgEnum('user_role', ['customer', 'merchant', 'admin'])
 export const merchantStatus = pgEnum('merchant_status', ['active', 'pending', 'suspended'])
 export const subOrderStatus = pgEnum('sub_order_status', ['placed', 'accepted', 'preparing', 'ready', 'out', 'delivered', 'rejected', 'cancelled'])
-export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'expired'])
+export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'expired', 'partially_refunded'])
+export const paymentAttemptStatus = pgEnum('payment_attempt_status', ['requires_action', 'paid', 'failed', 'cancelled'])
+export const refundStatus = pgEnum('refund_status', ['pending', 'succeeded', 'failed'])
 export const applicationStatus = pgEnum('application_status', ['pending', 'approved', 'rejected'])
 /** Platform admin roles (granular permissions live in src/lib/permissions.ts). */
 export const adminRole = pgEnum('admin_role', ['super', 'ops', 'finance', 'catalog', 'support'])
@@ -149,10 +151,14 @@ export const orders = pgTable('orders', {
   deliveryFee: integer('delivery_fee').notNull(),
   discount: integer('discount').notNull().default(0),
   total: integer('total').notNull(),
+  /** Sum of succeeded refunds (halalas). */
+  refundedAmount: integer('refunded_amount').notNull().default(0),
+  /** Client-supplied Idempotency-Key: retrying a checkout never creates a second order. */
+  idempotencyKey: text('idempotency_key'),
   createdAt: created(),
   paidAt: ts('paid_at'),
   cancelledAt: ts('cancelled_at'),
-}, (t) => [index('orders_user_idx').on(t.userId, t.createdAt), index('orders_created_idx').on(t.createdAt)])
+}, (t) => [index('orders_user_idx').on(t.userId, t.createdAt), index('orders_created_idx').on(t.createdAt), uniqueIndex('orders_user_idem_uq').on(t.userId, t.idempotencyKey)])
 
 export const orderItems = pgTable('order_items', {
   id: serial('id').primaryKey(),
@@ -287,3 +293,48 @@ export const auditEvents = pgTable('audit_events', {
   userAgent: text('user_agent'),
   createdAt: created(),
 }, (t) => [index('audit_entity_idx').on(t.entityType, t.entityId), index('audit_actor_idx').on(t.actorUserId), index('audit_created_idx').on(t.createdAt)])
+
+/** One row per payment attempt (a customer may retry after a failure). */
+export const payments = pgTable('payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  provider: text('provider').notNull(),
+  method: text('method').notNull(),
+  status: paymentAttemptStatus('status').notNull().default('requires_action'),
+  amount: integer('amount').notNull(),
+  currency: text('currency').notNull().default('SAR'),
+  providerRef: text('provider_ref'),
+  /** Secret for the hosted (sandbox) checkout page. */
+  checkoutToken: text('checkout_token').notNull(),
+  returnUrl: text('return_url'),
+  failureReason: text('failure_reason'),
+  createdAt: created(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  paidAt: ts('paid_at'),
+}, (t) => [index('payments_order_idx').on(t.orderId)])
+
+/** Raw provider webhooks, de-duplicated by (provider, event id) so replays are harmless. */
+export const paymentEvents = pgTable('payment_events', {
+  id: serial('id').primaryKey(),
+  provider: text('provider').notNull(),
+  eventId: text('event_id').notNull(),
+  type: text('type').notNull(),
+  paymentId: uuid('payment_id'),
+  payload: jsonb('payload').notNull(),
+  result: text('result'),
+  receivedAt: ts('received_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('payment_events_provider_event_uq').on(t.provider, t.eventId)])
+
+export const refunds = pgTable('refunds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  paymentId: uuid('payment_id').references(() => payments.id),
+  subOrderId: integer('sub_order_id'),
+  amount: integer('amount').notNull(),
+  reason: text('reason').notNull(),
+  status: refundStatus('status').notNull().default('pending'),
+  providerRef: text('provider_ref'),
+  requestedBy: uuid('requested_by'),
+  createdAt: created(),
+  processedAt: ts('processed_at'),
+}, (t) => [index('refunds_order_idx').on(t.orderId)])

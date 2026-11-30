@@ -15,6 +15,13 @@
       "when": 1796071930189,
       "tag": "0001_rbac_staff_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796072251770,
+      "tag": "0002_payments_refunds",
+      "breakpoints": true
     }
   ]
 }

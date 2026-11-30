@@ -11,7 +11,8 @@ import { LogoMark } from '../components/Logo'
 import { I } from '../components/Icons'
 import { variantText } from '../components/Layout'
 import { Button, cx, Empty, PatternBg } from '../components/ui'
-import { apiMode } from '../lib/api'
+import { api, apiMode, paymentReturnUrl, ApiError } from '../lib/api'
+import { refreshData } from '../lib/sync'
 import { useLiveOrder } from '../lib/sync'
 
 export const STATUS_LABEL: Record<SubStatus, { ar: string; en: string; d: { ar: string; en: string } }> = {
@@ -23,6 +24,41 @@ export const STATUS_LABEL: Record<SubStatus, { ar: string; en: string; d: { ar: 
   ready: { ar: 'جاهز للتوصيل', en: 'Ready', d: { ar: 'مغلّف وجاهز', en: 'Wrapped and ready' } },
   out: { ar: 'في الطريق', en: 'Out for delivery', d: { ar: 'المندوب في طريقه', en: 'The courier is on the way' } },
   delivered: { ar: 'تم التوصيل', en: 'Delivered', d: { ar: 'وصلت الفرحة 🤍', en: 'Joy delivered 🤍' } },
+}
+
+/** Live-API orders: payment still needed, card declined, or refunds issued. */
+function PaymentNotice({ order }: { order: Order }) {
+  const { tx, money, lang } = useI18n()
+  const loc = useLocation()
+  const declined = new URLSearchParams(loc.search).get('payment') === 'failed'
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!apiMode) return null
+  const refunded = (order as Order & { refundedAmount?: number }).refundedAmount ?? 0
+  if (order.paymentStatus === 'pending') {
+    const pay = async () => {
+      setBusy(true); setErr('')
+      try {
+        const { payment } = await api.orders.retryPayment(order.id, paymentReturnUrl())
+        if (payment.kind === 'redirect' && payment.url) { window.location.href = payment.url; return }
+        await api.orders.pay(order.id)
+        refreshData()
+      } catch (e) { setErr(e instanceof ApiError ? e.text(lang) : tx('تعذر بدء الدفع', 'Could not start the payment')) } finally { setBusy(false) }
+    }
+    return (
+      <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-blush/40 bg-blush-100 p-4 md:p-5">
+        <div>
+          <p className="font-medium text-blush-700">{declined ? tx('لم يكتمل الدفع — رُفضت العملية', 'Payment didn’t go through — it was declined') : tx('الطلب بانتظار الدفع', 'This order is awaiting payment')}</p>
+          <p className="text-sm text-ink/60">{tx('يُحجز طلبك ٣٠ دقيقة، ثم يُلغى تلقائياً.', 'We hold your order for 30 minutes, then it is released.')}</p>
+          {err && <p className="mt-1 text-sm text-blush-700">{err}</p>}
+        </div>
+        <Button onClick={pay} disabled={busy}><I.lock size={16} />{tx('أكمل الدفع', 'Complete payment')}</Button>
+      </div>
+    )
+  }
+  if (refunded > 0)
+    return <p className="mt-4 rounded-[20px] bg-green/5 px-4 py-3 text-sm text-green">{tx(`تم استرداد ${money(refunded)} إلى وسيلة الدفع`, `${money(refunded)} refunded to your payment method`)}</p>
+  return null
 }
 
 function Route({ idx }: { idx: number }) {
@@ -68,7 +104,8 @@ export function OrderPage() {
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 pt-6 md:px-8 md:pt-10">
-      {fresh && <Confetti />}
+      {fresh && order.paymentStatus !== 'pending' && <Confetti />}
+      <PaymentNotice order={order} />
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="relative overflow-hidden rounded-[36px] bg-cream p-6 md:p-10">
         <div className="relative flex flex-wrap items-center justify-between gap-6">
           <div>
