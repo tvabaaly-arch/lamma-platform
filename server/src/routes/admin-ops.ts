@@ -16,6 +16,9 @@ import { settings, saveSetting } from '../services/settings'
 import { preview, createSettlement, advanceSettlement, settlementView } from '../services/settlements'
 import { resolveReturn } from '../services/returns'
 import { notifyUsers } from '../services/inbox'
+import { reviewListing, publishListing, listingView, currentInput, type ReviewAction } from '../services/listing'
+import { listingHistory } from './merchant'
+import { zCategorySlug } from '../lib/schemas'
 
 const uuid = z.string().uuid()
 const t = (d: Date | null) => d?.getTime() ?? null
@@ -86,7 +89,61 @@ export const adminOpsRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  /* ---- categories (ids are fixed: the storefront and gift engine rely on them) ---- */
+  /* ---- product review queue (publishing workflow + revisions) ---- */
+  .get('/listings', requireAdmin('merchants.read'), v('query', z.object({
+    status: z.enum(['queue', 'draft', 'submitted', 'in_review', 'changes_requested', 'approved', 'rejected', 'published', 'revisions']).default('queue'),
+    merchant: z.string().max(64).optional(), q: z.string().trim().max(60).optional(),
+  })), async (c) => {
+    const { status, merchant, q } = c.req.valid('query')
+    const P = schema.products
+    const pendingRev = sql`(${P.pendingRevision}->>'status') in ('submitted','in_review')`
+    const where = [eq(P.hidden, false),
+      status === 'queue' ? or(inArray(P.listingStatus, ['submitted', 'in_review']), pendingRev) : status === 'revisions' ? sql`${P.pendingRevision} is not null` : eq(P.listingStatus, status),
+      merchant ? eq(P.merchantId, merchant) : undefined,
+      q ? or(ilike(P.nameAr, `%${q}%`), ilike(P.nameEn, `%${q}%`), ilike(P.id, `%${q}%`), ilike(P.sku, `%${q}%`)) : undefined,
+    ].filter(Boolean)
+    const rows = await db.select({ p: P, storeAr: schema.merchants.nameAr, storeEn: schema.merchants.nameEn }).from(P).innerJoin(schema.merchants, eq(schema.merchants.id, P.merchantId))
+      .where(and(...where)).orderBy(sql`coalesce(${P.submittedAt}, ${P.updatedAt}) asc`).limit(300)
+    const [counts] = await db.select({
+      queue: sql<number>`count(*) filter (where ${P.listingStatus} in ('submitted','in_review') or (${P.pendingRevision}->>'status') in ('submitted','in_review'))::int`,
+      revisions: sql<number>`count(*) filter (where (${P.pendingRevision}->>'status') in ('submitted','in_review'))::int`,
+    }).from(P).where(eq(P.hidden, false))
+    return c.json({ counts, items: rows.map(({ p, storeAr, storeEn }) => ({
+      id: p.id, merchantId: p.merchantId, store: { ar: storeAr, en: storeEn }, name: { ar: p.nameAr, en: p.nameEn }, category: p.category,
+      price: toSar(p.priceHalalas), stock: p.stock, art: p.art, kind: p.listingStatus === 'published' && p.pendingRevision ? 'revision' : 'listing', listing: listingView(p),
+    })) })
+  })
+  .get('/listings/:id', requireAdmin('merchants.read'), async (c) => {
+    const [row] = await db.select().from(schema.products).where(eq(schema.products.id, c.req.param('id')))
+    if (!row) throw E.notFound('product')
+    const [m] = await db.select({ nameAr: schema.merchants.nameAr, nameEn: schema.merchants.nameEn, trusted: schema.merchants.catalogTrusted }).from(schema.merchants).where(eq(schema.merchants.id, row.merchantId))
+    return c.json({ product: { id: row.id, merchantId: row.merchantId, store: m ? { ar: m.nameAr, en: m.nameEn, trusted: m.trusted } : null, art: row.art, ...currentInput(row) }, listing: listingView(row), history: await listingHistory(row.id), rules: settings().catalog })
+  })
+  .post('/listings/:id/:action{claim|approve|reject|request-changes|publish}', requireAdmin('catalog.manage'), v('json', z.object({ note: z.string().trim().max(1000).optional() })), async (c) => {
+    const [row] = await db.select().from(schema.products).where(eq(schema.products.id, c.req.param('id')))
+    if (!row) throw E.notFound('product')
+    const action = c.req.param('action')
+    const note = c.req.valid('json').note || null
+    const actor = { userId: userOf(c).sub, kind: 'admin' as const }
+    const out = action === 'publish' ? await publishListing(row, actor) : await reviewListing(row, action.replace('-', '_') as ReviewAction, note, actor)
+    await audit(c, { action: `listing.${action}`, entityType: 'product', entityId: row.id, merchantId: row.merchantId, before: { status: row.listingStatus, revision: row.pendingRevision?.status ?? null }, after: { status: out.listingStatus, revision: out.pendingRevision?.status ?? null, note } })
+    await catalogChanged()
+    return c.json({ listing: listingView(out) })
+  })
+
+  /* ---- categories (built-in ids are used by the gift engine; admins can add more) ---- */
+  .post('/categories', requireAdmin('catalog.manage'), v('json', z.object({
+    id: zCategorySlug, name: zL, blurb: zL, sort: z.number().int().min(0).max(999).default(100),
+    imageUrl: z.string().url().max(500).nullable().optional(), icon: z.enum(['giftbox', 'bouquet', 'cake', 'pralines', 'heart', 'candle', 'perfume', 'frame', 'mug', 'lantern']).default('giftbox'),
+  })), async (c) => {
+    const b = c.req.valid('json')
+    const [exists] = await db.select({ id: schema.categories.id }).from(schema.categories).where(eq(schema.categories.id, b.id))
+    if (exists) throw E.conflict('category_exists', 'يوجد تصنيف بهذا المعرّف', 'A category with this id already exists')
+    const [r] = await db.insert(schema.categories).values({ id: b.id, nameAr: b.name.ar, nameEn: b.name.en, blurbAr: b.blurb.ar, blurbEn: b.blurb.en, sort: b.sort, art: { k: b.icon, c: 0, ...(b.imageUrl ? { url: b.imageUrl } : {}) } }).returning()
+    await audit(c, { action: 'category.create', entityType: 'category', entityId: r.id, after: b })
+    await catalogChanged()
+    return c.json({ category: r }, 201)
+  })
   .get('/categories', requireAdmin('merchants.read'), async (c) => {
     const rows = await db.select().from(schema.categories).orderBy(schema.categories.sort)
     const counts = await db.select({ cat: schema.products.category, n: sql<number>`count(*)::int` }).from(schema.products).where(and(eq(schema.products.hidden, false), eq(schema.products.active, true))).groupBy(schema.products.category)
@@ -192,11 +249,23 @@ export const adminOpsRoutes = new Hono<AppEnv>()
     await audit(c, { action: 'settings.features', entityType: 'settings', entityId: 'features', before, after: value })
     return c.json(value)
   })
-  .put('/settings/ai', requireAdmin('settings.manage'), v('json', z.object({ giftFinderEnabled: z.boolean().optional(), celebrationBuilderEnabled: z.boolean().optional(), maxBudget: z.number().int().min(100).max(100000).optional() })), async (c) => {
+  .put('/settings/ai', requireAdmin('settings.manage'), v('json', z.object({ giftFinderEnabled: z.boolean().optional(), celebrationBuilderEnabled: z.boolean().optional(), productAssistEnabled: z.boolean().optional(), maxBudget: z.number().int().min(100).max(100000).optional() })), async (c) => {
     const before = settings().ai
     const value = await saveSetting('ai', c.req.valid('json'), userOf(c).sub)
     await audit(c, { action: 'settings.ai', entityType: 'settings', entityId: 'ai', before, after: value })
     return c.json(value)
+  })
+
+  /** Product review & reapproval rules. */
+  .put('/settings/catalog', requireAdmin('settings.manage'), v('json', z.object({
+    requireReview: z.boolean().optional(), autoPublishOnApprove: z.boolean().optional(), requireImage: z.boolean().optional(),
+    reapprove: z.object({ price: z.boolean(), priceThresholdPct: z.number().min(0).max(100), images: z.boolean(), name: z.boolean(), description: z.boolean(), category: z.boolean(), variants: z.boolean(), occasions: z.boolean() }).partial().optional(),
+  })), async (c) => {
+    const before = settings().catalog
+    const b = c.req.valid('json')
+    const value = await saveSetting('catalog', { ...b, reapprove: { ...before.reapprove, ...b.reapprove } }, userOf(c).sub)
+    await audit(c, { action: 'settings.catalog', entityType: 'settings', entityId: 'catalog', before, after: value })
+    return c.json({ catalog: value })
   })
 
   /* ---- support tickets ---- */

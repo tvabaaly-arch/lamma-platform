@@ -44,7 +44,9 @@ const admin = await browser('admin')
 await quick(admin, 'مدير المنصة')
 await admin.goto(base + '#/dashboard/admin'); await admin.waitForTimeout(1500)
 await admin.click('nav[aria-label=sections] button:has-text("المتاجر والطلبات")'); await admin.waitForTimeout(1200)
-await admin.click(`tr:has-text("${STORE_AR}") button:has-text("اعتماد")`); await admin.waitForTimeout(1800)
+await admin.click(`tr:has-text("${STORE_AR}") button:has-text("مراجعة واعتماد")`); await admin.waitForTimeout(800)
+for (const cb of await admin.locator('[role=dialog] input[type=checkbox]').all()) { await cb.check(); await admin.waitForTimeout(150) } // verification checklist
+await admin.click('[role=dialog] button:has-text("اعتماد المتجر")'); await admin.waitForTimeout(1800)
 ok(await admin.isVisible(`tr:has-text("${STORE_AR}") >> text=نشط`), 'owner approved the store (now active)')
 await shot(admin, '1-approved')
 
@@ -61,10 +63,16 @@ await seller.getByLabel('الوصف (English)').fill('A carefully wrapped luxury
 await seller.getByLabel('السعر (ر.س)').fill('180')
 await seller.getByLabel('المخزون').fill('5')
 await seller.getByLabel('وقت التجهيز (ساعة)').fill('3')
-await seller.click('button:has-text("حفظ ونشر")'); await seller.waitForTimeout(2000)
+await seller.setInputFiles('[role=dialog] input[type=file] >> nth=0', 'public/products/flowers-garden-vase.webp'); await seller.waitForTimeout(1500)
+await seller.click('button:has-text("حفظ وإرسال للمراجعة")'); await seller.waitForTimeout(2000)
 const mine = (await api(seller, '/merchant/products')).body.items
 const product = mine.find((x) => x.name.ar === PRODUCT_AR)
-ok(!!product && product.price === 180, `merchant published "${PRODUCT_AR}" (${product?.id})`)
+ok(!!product && product.price === 180 && product.listing.status === 'submitted', `merchant submitted "${PRODUCT_AR}" for review (${product?.id})`)
+// The owner approves it in the review queue → published.
+await admin.click('nav[aria-label=sections] button:has-text("مراجعة المنتجات")'); await admin.waitForTimeout(1300)
+await admin.click(`tr:has-text("${PRODUCT_AR}") button:has-text("مراجعة")`); await admin.waitForTimeout(1000)
+await admin.click('[role=dialog] button:has-text("اعتماد ونشر")'); await admin.waitForTimeout(1500)
+await admin.keyboard.press('Escape')
 const storeId = (await api(seller, '/merchant/me')).body.merchant.id
 const listed = await (await fetch(`${API}/api/v1/products?merchant=${storeId}`)).json()
 ok(listed.items.some((x) => x.id === product?.id), 'the product is live on the storefront API')

@@ -30,7 +30,7 @@ describe('owner → merchant → customer journey', () => {
     const applicant = await login('0552220001', 'سلمى')
     const a = await post('/merchant-applications', { storeNameAr: 'حلويات سلمى', storeNameEn: 'Salma Sweets', categories: ['desserts'], cities: ['riyadh'], contactName: 'سلمى', phone: '0552220001' }, { token: applicant.accessToken })
     expect((await get('/me/notifications', { token: admin.accessToken })).body.items.some((n: any) => n.type === 'admin.application')).toBe(true)
-    const ok = await post(`/admin/applications/${a.body.application.id}/approve`, { commission: 0.1 }, { token: admin.accessToken })
+    const ok = await post(`/admin/applications/${a.body.application.id}/approve`, { commission: 0.1, verification: { cr: true, iban: true, contact: true, documents: true } }, { token: admin.accessToken })
     storeId = ok.body.merchant.id
     merchant = { ...applicant, ...(await post('/auth/refresh', { refreshToken: applicant.refreshToken })).body }
     expect(merchant.user.role).toBe('merchant')
@@ -39,9 +39,11 @@ describe('owner → merchant → customer journey', () => {
       name: { ar: 'علبة معمول فاخر', en: 'Luxury maamoul box' }, desc: { ar: 'معمول بالتمر والفستق', en: 'Date & pistachio maamoul' }, category: 'desserts',
       price: 120, was: 150, stock: 10, leadHours: 3, occasions: ['eid', 'thanks'], recipients: ['mother', 'friend'],
       variants: [{ key: 'size', label: { ar: 'الحجم', en: 'Size' }, options: [{ id: 's', label: { ar: '١٢ قطعة', en: '12 pcs' }, delta: 0 }, { id: 'l', label: { ar: '٢٤ قطعة', en: '24 pcs' }, delta: 80 }] }],
+      imageUrl: 'https://images.example.com/maamoul.jpg', submit: true,
     }, { token: merchant.accessToken })
     expect(p.status).toBe(201)
     productId = p.body.product.id
+    expect((await post(`/admin/listings/${productId}/approve`, {}, { token: admin.accessToken })).status).toBe(200)
     const listed = (await get(`/products?merchant=${storeId}`)).body.items
     expect(listed.map((x: any) => x.id)).toContain(productId)
     expect(listed[0]).toMatchObject({ price: 120, was: 150 })

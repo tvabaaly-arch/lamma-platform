@@ -77,7 +77,9 @@ await shot(c, '5-tracking')
 await m.click('nav >> text=المنتجات والمخزون'); await m.waitForTimeout(800)
 await (await m.$('#pr-ph01')).fill('399'); await m.waitForTimeout(1600)
 const apiPrice = await (await fetch(`${API}/api/v1/products/ph01`)).json()
-ok(apiPrice.product.price === 399, `price edit saved on the server (${apiPrice.product.price})`)
+// A >10% price change is held for platform review (reapproval rules); the approved price stays live.
+const held = (await (await fetch(`${API}/api/v1/merchant/products`, { headers: { authorization: `Bearer ${await m.evaluate(() => JSON.parse(localStorage.getItem('lamma-api-session')).accessToken)}` } })).json()).items.find((x) => x.id === 'ph01')
+ok(apiPrice.product.price === 345 && held?.listing.revision?.diff.some((d) => d.field === 'price' && d.after === 399), `price edit sent for review; live price unchanged (${apiPrice.product.price} → pending ${held?.listing.revision?.diff.find((d) => d.field === 'price')?.after})`)
 
 // ---------- recipient opens the surprise link (no account) ----------
 const r = await page('recipient')

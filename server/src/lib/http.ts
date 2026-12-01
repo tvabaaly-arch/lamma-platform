@@ -13,7 +13,7 @@ import { ADMIN_AS_STORE, adminCan, staffCan, type AdminPermission, type AdminRol
 
 export type AppEnv = { Variables: { user?: Claims; merchantId?: string; adminRole?: AdminRole | null; staffRole?: StaffRole | null } }
 
-async function loadAdminRole(userId: string) {
+export async function loadAdminRole(userId: string) {
   const [u] = await db.select({ role: schema.users.role, adminRole: schema.users.adminRole }).from(schema.users).where(eq(schema.users.id, userId))
   return u?.role === 'admin' ? u.adminRole : null
 }
@@ -78,6 +78,8 @@ export const requireMerchant = createMiddleware<AppEnv>(async (c, next) => {
     c.set('adminRole', role)
     mid = c.req.header('x-merchant-id') ?? c.req.query('merchantId')
     if (!mid) throw E.badRequest('merchant_required', 'حدد المتجر', 'Pass X-Merchant-Id to act as a store')
+    const [m] = await db.select({ id: schema.merchants.id }).from(schema.merchants).where(eq(schema.merchants.id, mid))
+    if (!m) throw E.notFound('merchant')
   }
   if (!mid) throw E.forbidden()
   c.set('merchantId', mid)

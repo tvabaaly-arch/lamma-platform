@@ -34,6 +34,15 @@ export default function ProductPage() {
   const [tab, setTab] = useState<'details' | 'delivery' | 'reviews'>('details')
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => { if (p) { setVariant(defaultVariant(p)); setView(0); setQty(1); setNote('') } }, [id])
+  // SEO: page title and meta description from the merchant's (approved) SEO data, else the product itself.
+  useEffect(() => {
+    if (!p) return
+    const meta = document.querySelector('meta[name="description"]') ?? Object.assign(document.head.appendChild(document.createElement('meta')), { name: 'description' })
+    const prev = { title: document.title, desc: meta.getAttribute('content') }
+    document.title = (p.seo && l(p.seo.title)) || `${l(p.name)} | ${isAr ? 'لَمّة' : 'LAMMA'}`
+    meta.setAttribute('content', ((p.seo && l(p.seo.description)) || l(p.desc)).slice(0, 160))
+    return () => { document.title = prev.title; if (prev.desc != null) meta.setAttribute('content', prev.desc) }
+  }, [p?.id, p?.seo, isAr])
   if (!p) return <NotFound />
 
   const m = merchantById(p.merchant)
@@ -47,6 +56,8 @@ export default function ProductPage() {
   const cat = CATEGORIES.find((c) => c.id === p.cat)!
   const related = PRODUCTS.filter((x) => x.cat === p.cat && x.id !== p.id && (!p.ages || !x.ages || x.ages.some((a) => p.ages!.includes(a)))).slice(0, 4)
   const complete = PRODUCTS.filter((x) => x.cat !== p.cat && x.occasions.some((o) => p.occasions.includes(o)) && productCities(x).some((c) => cities.includes(c)) && (!x.ages || !p.ages || x.ages.some((a) => p.ages!.includes(a))) && (!x.ages || !!p.ages)).sort((a, b) => (b.art.img ? 1 : 0) - (a.art.img ? 1 : 0)).slice(0, 4)
+  // Merchant gallery photos (live API) replace the alternate crops of the main photo.
+  const shots = p.gallery?.length ? [{ art: p.art, view: 0 }, ...p.gallery.map((url) => ({ art: { ...p.art, url, img: undefined }, view: 0 }))] : [0, 1, 2, 3].map((v) => ({ art: p.art, view: v }))
   const reviews = [0, 1, 2].map((k) => REVIEW_POOL[(parseInt(p.id.slice(1)) + k) % REVIEW_POOL.length])
 
   const add = (buy = false) => {
@@ -67,9 +78,9 @@ export default function ProductPage() {
         <div className="min-w-0 lg:col-span-7">
           <div className="flex flex-col-reverse gap-3 md:flex-row">
             <div className="no-scrollbar flex gap-3 overflow-x-auto md:flex-col">
-              {[0, 1, 2, 3].map((v) => (
+              {shots.map((s, v) => (
                 <button key={v} onClick={() => setView(v)} aria-label={tx(`صورة ${v + 1}`, `View ${v + 1}`)} aria-pressed={view === v} className={cx('h-24 w-20 shrink-0 overflow-hidden rounded-2xl ring-2 transition', view === v ? 'ring-green' : 'ring-transparent opacity-70 hover:opacity-100')}>
-                  <ProductArt art={p.art} view={v} className="h-full w-full" />
+                  <ProductArt art={s.art} view={s.view} className="h-full w-full" />
                 </button>
               ))}
             </div>
@@ -80,12 +91,12 @@ export default function ProductPage() {
             >
               <AnimatePresence mode="wait">
                 <motion.div key={view} initial={{ opacity: 0, scale: 1.03 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }} className="aspect-[4/5] w-full" style={zoom ? { transform: `scale(1.6)`, transformOrigin: `${zoom.x}% ${zoom.y}%`, transition: 'transform .2s' } : undefined}>
-                  <ProductArt art={p.art} view={view} className="h-full w-full" label={l(p.name)} sizes="(max-width: 1024px) 100vw, 55vw" eager />
+                  <ProductArt art={(shots[view] ?? shots[0]).art} view={(shots[view] ?? shots[0]).view} className="h-full w-full" label={l(p.name)} sizes="(max-width: 1024px) 100vw, 55vw" eager />
                 </motion.div>
               </AnimatePresence>
               {p.badge && <span className={cx('absolute top-5 start-5 rounded-full px-3 py-1 text-xs font-medium', BADGE[p.badge].cls)}>{tx(BADGE[p.badge].ar, BADGE[p.badge].en)}</span>}
               <FavButton id={p.id} className="absolute top-5 end-5 h-12 w-12" />
-              {!p.art.img && <span className="absolute bottom-5 start-5 rounded-full bg-white/80 px-3 py-1 text-[11px] text-ink/60 backdrop-blur">{tx('رسم توضيحي', 'Illustration')}</span>}
+              {!p.art.img && !p.art.url && <span className="absolute bottom-5 start-5 rounded-full bg-white/80 px-3 py-1 text-[11px] text-ink/60 backdrop-blur">{tx('رسم توضيحي', 'Illustration')}</span>}
             </div>
           </div>
         </div>

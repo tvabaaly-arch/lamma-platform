@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { config } from '../config'
 import { randomToken } from '../lib/crypto'
@@ -21,6 +21,26 @@ const local: Storage = {
 }
 
 export const storage: Storage = local
+
+/** Private files (merchant verification documents): never served statically, only through an authorised endpoint. */
+export const privateRoot = path.resolve(`${config.UPLOAD_DIR.replace(/\/$/, '')}-private`)
+export const privateStorage = {
+  async put(folder: string, ext: string, data: Uint8Array) {
+    const key = `${folder}/${new Date().toISOString().slice(0, 7)}/${randomToken(16)}.${ext}`
+    const file = path.join(privateRoot, key)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, data)
+    return { key }
+  },
+  async get(key: string) {
+    if (!/^[a-z]+\/\d{4}-\d{2}\/[A-Za-z0-9_-]+\.(pdf|jpg|png|webp)$/.test(key)) return null
+    try { return await readFile(path.join(privateRoot, key)) } catch { return null }
+  },
+}
+export function sniffDocument(b: Uint8Array): 'pdf' | 'jpg' | 'png' | 'webp' | null {
+  if (String.fromCharCode(...b.slice(0, 5)) === '%PDF-') return 'pdf'
+  return sniffImage(b)
+}
 
 /** Detect image type from magic bytes (never trust the client's content-type). */
 export function sniffImage(b: Uint8Array): 'jpg' | 'png' | 'webp' | null {

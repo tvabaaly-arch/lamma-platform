@@ -1,7 +1,7 @@
 import { desc, eq } from 'drizzle-orm'
 import { db, schema, type Tx } from '../db/client'
 
-export type MovementReason = 'opening_balance' | 'order_reserve' | 'order_release' | 'store_adjust'
+export type MovementReason = 'opening_balance' | 'order_reserve' | 'order_release' | 'store_adjust' | 'import'
 
 /** Append one stock movement. Call inside the same transaction that changed the stock. */
 export async function recordMovement(tx: Tx | typeof db, m: { productId: string; delta: number; reason: MovementReason; stockAfter: number | null; orderId?: string | null; actorUserId?: string | null }) {

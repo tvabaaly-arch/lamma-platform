@@ -133,6 +133,8 @@ Start the API (`cd server && npm run dev`), then the web app connected to it (`n
 | Customer account | http://localhost:5173/#/account | 0550000101 (نورة القحطاني) |
 | Apply to sell | http://localhost:5173/#/sell | any new number |
 
+Catalogue: the merchant hub's **Product catalogue** tab (drafts, submit for review, Excel/CSV import, assistant). The owner console's **Product review** section approves listings and changes; **Store catalogues** creates or edits products on a store's behalf; **Settings & AI** holds the review and reapproval rules.
+
 ## Project documents
 
 | Document | Purpose |

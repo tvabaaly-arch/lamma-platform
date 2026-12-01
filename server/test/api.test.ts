@@ -341,7 +341,7 @@ describe('cancellation, rejection and expiry restore stock', () => {
     const created = await post('/merchant/products', {
       name: { ar: 'قطعة أخيرة', en: 'Last one' }, desc: { ar: 'وصف', en: 'desc' }, category: 'gifts', price: 100, stock: 1, leadHours: 3,
       occasions: ['birthday'], recipients: ['friend'],
-    }, { token: reem.accessToken })
+    }, { token: admin.accessToken, headers: { 'x-merchant-id': 'reem' } }) // created by the platform → published at once
     const pid = created.body.product.id
     const users = await Promise.all([login('0559990001'), login('0559990002'), login('0559990003')])
     resetRateLimits()
@@ -359,9 +359,13 @@ describe('merchant catalog management', () => {
       name: { ar: 'باقة تجريبية', en: 'Test bouquet' }, desc: { ar: 'ورد أبيض', en: 'White roses' }, category: 'flowers', price: 199.5,
       stock: 5, leadHours: 4, occasions: ['birthday', 'thanks'], recipients: ['mother', 'friend'],
       variants: [{ key: 'size', label: { ar: 'الحجم', en: 'Size' }, options: [{ id: 's', label: { ar: 'صغير', en: 'Small' }, delta: 0 }, { id: 'l', label: { ar: 'كبير', en: 'Large' }, delta: 50 }] }],
+      imageUrl: 'https://images.example.com/bouquet.jpg', submit: true,
     }, t)
     expect(c.status).toBe(201)
     const id = c.body.product.id
+    expect(c.body.product.listing.status).toBe('submitted')
+    expect((await get(`/products/${id}`)).status).toBe(404) // not public until approved
+    expect((await post(`/admin/listings/${id}/approve`, {}, { token: admin.accessToken })).body.listing.status).toBe('published')
     expect((await get(`/products/${id}`)).body.product.price).toBe(199.5)
     expect((await get('/products?merchant=reem&limit=100')).body.items.some((p: any) => p.id === id)).toBe(true)
     await patch(`/merchant/products/${id}`, { price: 210, stock: 0 }, t)
@@ -438,7 +442,10 @@ describe('admin', () => {
     expect((await post('/merchant-applications', { storeNameAr: 'x', storeNameEn: 'x' }, { token: applicant.accessToken })).status).toBe(400)
     const pending = await get('/admin/applications?status=pending', { token: admin.accessToken })
     expect(pending.body.items).toHaveLength(1)
-    const ok = await post(`/admin/applications/${a.body.application.id}/approve`, { commission: 0.12 }, { token: admin.accessToken })
+    // Approval needs the verification checklist completed.
+    const blocked = await post(`/admin/applications/${a.body.application.id}/approve`, { commission: 0.12 }, { token: admin.accessToken })
+    expect(blocked.body.error.code).toBe('verification_incomplete')
+    const ok = await post(`/admin/applications/${a.body.application.id}/approve`, { commission: 0.12, verification: { cr: true, iban: true, contact: true, documents: true } }, { token: admin.accessToken })
     expect(ok.status).toBe(200)
     expect(ok.body.merchant).toMatchObject({ status: 'active', isPlaceholder: false, commission: 0.12 })
     // refreshed token carries the merchant role

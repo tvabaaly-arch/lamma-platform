@@ -6,6 +6,7 @@ import { useI18n } from '../../lib/i18n'
 import { refreshData, bootstrapCatalog } from '../../lib/sync'
 import { STATUS_LABEL } from '../Order'
 import { ProductArt } from '../../components/ProductArt'
+import { ListingReview, StoreCatalogs, NewCategory, ApplicationReview, CatalogRulesPanel } from './CatalogAdmin'
 import { ConsoleShell, Panel, Stat, Table, Td, Badge, Btn, Field, Modal, Loading, LField, inputCls, useResource, useAction, send, fmtDate } from '../../components/console'
 
 type L = { ar: string; en: string }
@@ -18,11 +19,14 @@ export default function AdminConsole() {
   const counts = useResource<{ counts: { applications_pending: number; merchants_pending: number } }>('/admin/stats?days=30')
   const tickets = useResource<{ items: unknown[] }>('/admin/tickets?status=open')
   const returns = useResource<{ items: unknown[] }>('/admin/returns?status=requested')
+  const queue = useResource<{ counts: { queue: number } }>('/admin/listings?status=queue')
   const nav = [
     { id: 'overview', label: tx('نظرة عامة', 'Overview') },
     { id: 'merchants', label: tx('المتاجر والطلبات', 'Stores & applications'), badge: (counts.data?.counts.applications_pending ?? 0) + (counts.data?.counts.merchants_pending ?? 0) },
     { id: 'customers', label: tx('العملاء', 'Customers') },
+    { id: 'listings', label: tx('مراجعة المنتجات', 'Product review'), badge: queue.data?.counts.queue },
     { id: 'products', label: tx('المنتجات', 'Products') },
+    { id: 'storecatalog', label: tx('كتالوج المتاجر', 'Store catalogues') },
     { id: 'categories', label: tx('الأقسام', 'Categories') },
     { id: 'orders', label: tx('الطلبات', 'Orders') },
     { id: 'finance', label: tx('العمولات والتسويات', 'Commissions & settlements') },
@@ -39,7 +43,9 @@ export default function AdminConsole() {
       {tab === 'overview' && <Overview />}
       {tab === 'merchants' && <Merchants onChange={() => counts.reload()} />}
       {tab === 'customers' && <Customers />}
+      {tab === 'listings' && <ListingReview onChange={() => queue.reload()} />}
       {tab === 'products' && <Products />}
+      {tab === 'storecatalog' && <StoreCatalogs />}
       {tab === 'categories' && <Categories />}
       {tab === 'orders' && <Orders />}
       {tab === 'finance' && <Finance />}
@@ -86,7 +92,9 @@ function Overview() {
 function Merchants({ onChange }: { onChange: () => void }) {
   const { tx, l, num, lang } = useI18n()
   const list = useResource<{ items: any[] }>('/admin/merchants')
-  const apps = useResource<{ items: any[] }>('/admin/applications?status=pending')
+  const apps = useResource<{ items: any[] }>('/admin/applications')
+  const [reviewing, setReviewing] = useState<any | null>(null)
+  const openApps = (apps.data?.items ?? []).filter((a) => a.status === 'pending' || a.status === 'needs_info')
   const { run, busy } = useAction()
   const [commission, setCommission] = useState<Record<string, string>>({})
   const after = async () => { await Promise.all([list.reload(), apps.reload(), bootstrapCatalog()]); onChange() }
@@ -95,27 +103,31 @@ function Merchants({ onChange }: { onChange: () => void }) {
       <Panel title={tx('طلبات الانضمام', 'Store applications')}>
         {!apps.data ? <Loading error={apps.error} /> : (
           <Table head={[tx('المتجر', 'Store'), tx('التواصل', 'Contact'), tx('الأقسام والمدن', 'Categories & cities'), tx('السجل التجاري', 'CR'), '']} empty={tx('لا توجد طلبات معلّقة', 'No pending applications')}>
-            {apps.data.items.map((a) => (
+            {openApps.map((a) => (
               <tr key={a.id}>
                 <Td><div className="font-medium text-green">{a.storeNameAr}</div><div className="text-xs text-ink/50">{a.storeNameEn}</div></Td>
                 <Td><div>{a.contactName}</div><div className="text-xs text-ink/50" dir="ltr">{a.phone}</div></Td>
                 <Td className="text-xs">{a.categories.join('، ')}<br />{a.cities.join('، ')}</Td>
-                <Td className="text-xs" >{a.crNumber ?? '—'}</Td>
-                <Td><div className="flex gap-2">
-                  <Btn small disabled={busy} onClick={() => run(() => send('POST', `/admin/applications/${a.id}/approve`, {}), tx('تم اعتماد المتجر', 'Store approved')).then(after)}>{tx('اعتماد', 'Approve')}</Btn>
-                  <Btn small variant="danger" disabled={busy} onClick={() => { const note = prompt(tx('سبب الرفض', 'Reason for rejecting')); if (note) void run(() => send('POST', `/admin/applications/${a.id}/reject`, { note }), tx('تم الرفض', 'Rejected')).then(after) }}>{tx('رفض', 'Reject')}</Btn>
+                <Td className="text-xs"><div>{a.crNumber ?? '—'}</div><div className="text-ink/45">{tx(`${a.documents?.length ?? 0} مستند`, `${a.documents?.length ?? 0} documents`)} · {tx('تحقق', 'checks')} {Object.values(a.verification ?? {}).filter(Boolean).length}/4</div></Td>
+                <Td><div className="flex flex-wrap items-center gap-2">
+                  {a.status === 'needs_info' && <Badge tone="coral">{tx('بانتظار المتقدم', 'Waiting on applicant')}</Badge>}
+                  <Btn small disabled={busy} onClick={() => setReviewing(a)}>{tx('مراجعة واعتماد', 'Review & approve')}</Btn>
                 </div></Td>
               </tr>
             ))}
           </Table>
         )}
       </Panel>
+      <Modal open={!!reviewing} wide title={tx('مراجعة طلب متجر', 'Review store application')} onClose={() => setReviewing(null)}>
+        {reviewing && <ApplicationReview app={reviewing} onDone={() => { setReviewing(null); void after() }} />}
+      </Modal>
       <Panel title={tx('المتاجر', 'Stores')} action={<Btn small variant="outline" disabled={busy} onClick={() => { if (confirm(tx('إيقاف كل المتاجر المؤقتة (التجريبية)؟', 'Suspend all placeholder (demo) stores?'))) void run(() => send('POST', '/admin/merchants/bulk-status', { status: 'suspended', placeholdersOnly: true }), tx('تم إيقاف المتاجر المؤقتة', 'Placeholder stores suspended')).then(after) }}>{tx('إيقاف المتاجر المؤقتة', 'Suspend placeholders')}</Btn>}>
         {!list.data ? <Loading error={list.error} /> : (
           <Table head={[tx('المتجر', 'Store'), tx('الحالة', 'Status'), tx('المنتجات', 'Products'), tx('العمولة', 'Commission'), '']}>
             {list.data.items.map((m) => (
               <tr key={m.id}>
-                <Td><div className="font-medium text-green">{l(m.name)}</div><div className="text-xs text-ink/50">{m.id}{m.isPlaceholder ? tx(' · مؤقت', ' · placeholder') : ''} · {fmtDate(m.createdAt, lang)}</div></Td>
+                <Td><div className="font-medium text-green">{l(m.name)} {m.verified && <span title={tx('موثّق', 'Verified')} className="text-xs text-gold-700">✓</span>}</div><div className="text-xs text-ink/50">{m.id}{m.isPlaceholder ? tx(' · مؤقت', ' · placeholder') : ''} · {fmtDate(m.createdAt, lang)}</div>
+                  <label className="mt-1 flex items-center gap-1.5 text-[11px] text-ink/60"><input type="checkbox" checked={!!m.catalogTrusted} disabled={busy} onChange={(e) => void run(() => send('PATCH', `/admin/merchants/${m.id}`, { catalogTrusted: e.target.checked }), e.target.checked ? tx('المتجر موثوق — ينشر دون مراجعة', 'Trusted — publishes without review') : tx('منتجات المتجر تُراجع قبل النشر', 'Store products are reviewed again')).then(after)} /> {tx('متجر موثوق (نشر دون مراجعة)', 'Trusted (no product review)')}</label></Td>
                 <Td><Badge tone={m.status === 'active' ? 'green' : m.status === 'pending' ? 'gold' : 'coral'}>{m.status === 'active' ? tx('نشط', 'Active') : m.status === 'pending' ? tx('بانتظار الاعتماد', 'Pending') : tx('موقوف', 'Suspended')}</Badge></Td>
                 <Td>{num(m.productCount)}</Td>
                 <Td><div className="flex items-center gap-1"><input aria-label="commission %" className="h-8 w-16 rounded-xl border border-green/15 px-2 text-sm" dir="ltr" value={commission[m.id] ?? String(Math.round(m.commission * 100))} onChange={(e) => setCommission({ ...commission, [m.id]: e.target.value.replace(/[^\d.]/g, '') })} />%
@@ -200,8 +212,8 @@ function Categories() {
   const [edit, setEdit] = useState<any | null>(null)
   const after = async () => { await list.reload(); await bootstrapCatalog() }
   return (
-    <Panel title={tx('الأقسام', 'Categories')}>
-      <p className="mb-3 text-xs text-ink/50">{tx('معرّفات الأقسام ثابتة لأن دليل الهدايا يعتمد عليها؛ يمكن تعديل الأسماء والترتيب والإظهار.', 'Category ids are fixed (the gift engine relies on them); names, order and visibility are editable.')}</p>
+    <Panel title={tx('الأقسام', 'Categories')} action={<NewCategory onSaved={() => void after()} />}>
+      <p className="mb-3 text-xs text-ink/50">{tx('يمكن إضافة أقسام جديدة وتعديل الأسماء والترتيب والإظهار. معرّف القسم لا يتغير بعد إنشائه.', 'Add new categories and edit names, order and visibility. A category id cannot change once created.')}</p>
       {!list.data ? <Loading error={list.error} /> : (
         <Table head={[tx('القسم', 'Category'), tx('المنتجات', 'Products'), tx('الترتيب', 'Order'), tx('الحالة', 'Status'), '']}>
           {list.data.items.map((c) => (
@@ -611,6 +623,7 @@ function SettingsPanel() {
         </div>
         <div className="mt-3"><Btn disabled={busy} onClick={() => run(() => send('PUT', '/admin/settings/ai', { giftFinderEnabled: A.giftFinderEnabled, celebrationBuilderEnabled: A.celebrationBuilderEnabled, maxBudget: A.maxBudget }), tx('تم الحفظ', 'Saved')).then(s.reload)}>{tx('حفظ', 'Save')}</Btn></div>
       </Panel>
+      <CatalogRulesPanel rules={s.data.catalog} productAssist={s.data.ai.productAssistEnabled !== false} onSaved={() => void s.reload()} />
     </>
   )
 }

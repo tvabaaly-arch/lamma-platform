@@ -14,6 +14,7 @@ import { assetBase } from '../config'
 import { toSar } from '../lib/money'
 import { refreshZones } from './delivery'
 import { refreshSettings } from './settings'
+import { knownCategories, CATEGORY_IDS } from '../lib/schemas'
 
 type MerchantRow = typeof schema.merchants.$inferSelect
 type ProductRow = typeof schema.products.$inferSelect
@@ -38,6 +39,7 @@ export function rowToMerchant(m: MerchantRow): Merchant {
     initials: m.initials,
     prepTime: { ar: m.prepTimeAr, en: m.prepTimeEn },
     commission: m.commission,
+    ...(m.logoUrl ? { logo: m.logoUrl } : {}),
   }
 }
 
@@ -60,11 +62,14 @@ export function rowToProduct(p: ProductRow): Product {
     ...(p.personalize ? { personalize: p.personalize } : {}),
     art: p.art,
     ...(p.badge ? { badge: p.badge as Product['badge'] } : {}),
+    ...(p.sku ? { sku: p.sku } : {}),
     created: p.createdAt.getTime(),
     ...(p.hidden ? { hidden: true } : {}),
     ...(p.extraCategories.length ? { extraCats: p.extraCategories as CategoryId[] } : {}),
     ...(p.ages ? { ages: p.ages as Product['ages'] } : {}),
     ...(p.interests ? { interests: p.interests as Product['interests'] } : {}),
+    ...(p.gallery.length ? { gallery: p.gallery } : {}),
+    ...(p.seo ? { seo: p.seo } : {}),
   }
 }
 
@@ -82,6 +87,9 @@ export function publicProduct(p: Product) {
 }
 
 const activeIds = new Set<string>()
+/** Products that were published at least once (drafts never leak to the public API). */
+const everPublished = new Set<string>()
+export const wasPublished = (id: string) => everPublished.has(id)
 export const isMerchantActive = (id: string) => merchantState.get(id)?.status === 'active'
 export const isListed = (p: Product) => activeIds.has(p.id) && !p.hidden && isMerchantActive(p.merchant)
 
@@ -95,8 +103,15 @@ export async function refreshCatalog() {
   merchantState.clear()
   mRows.forEach((m) => merchantState.set(m.id, { status: m.status, isPlaceholder: m.isPlaceholder }))
   activeIds.clear()
+  everPublished.clear()
+  knownCategories.clear()
+  CATEGORY_IDS.forEach((id) => knownCategories.add(id))
+  cRows.forEach((c) => knownCategories.add(c.id))
   const inactiveCats = new Set(cRows.filter((c) => !c.active).map((c) => c.id))
-  pRows.forEach((p) => { if (p.active && !p.blockedAt && !inactiveCats.has(p.category)) activeIds.add(p.id) })
+  pRows.forEach((p) => {
+    if (p.listingStatus === 'published' || p.publishedAt) everPublished.add(p.id)
+    if (p.active && !p.blockedAt && !inactiveCats.has(p.category) && p.listingStatus === 'published') activeIds.add(p.id)
+  })
   const all = pRows.map(rowToProduct)
   MERCHANTS.splice(0, MERCHANTS.length, ...mRows.map(rowToMerchant))
   CATALOG.splice(0, CATALOG.length, ...all)

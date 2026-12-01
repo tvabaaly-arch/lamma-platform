@@ -1,14 +1,14 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db, schema } from '../db/client'
 import { type AppEnv, v, requireMerchant, can, userOf } from '../lib/http'
 import { audit } from '../lib/audit'
-import { zCategory, zCity, zOccasion, zRecipient, zAge, zInterest, zL, zPhone } from '../lib/schemas'
+import { zCity, zL, zPhone, zIban, maskIban } from '../lib/schemas'
 import { localPhone } from '../lib/phone'
 
 const zStaffRole = z.enum(['owner', 'manager', 'catalog', 'fulfilment', 'finance'])
-import { E } from '../lib/errors'
+import { E, ApiError } from '../lib/errors'
 import { toHalalas } from '../lib/money'
 import { randomToken } from '../lib/crypto'
 import { publish } from '../lib/events'
@@ -20,60 +20,39 @@ import { preview, settlementView } from '../services/settlements'
 import { toSar } from '../lib/money'
 import { salesStats } from '../services/stats'
 import { sse } from './orders'
+import {
+  zProductInput, zWriteMeta, productValues, logListing, submitListing, withdrawListing, publishListing, merchantEdit, discardRevision,
+  notifyReviewers, listingView, type Actor,
+} from '../services/listing'
+import { settings } from '../services/settings'
+import { productAssist, zAssistInput } from '../services/product-assist'
+
+type Ctx = { get: ((k: 'merchantId') => string | undefined) & ((k: 'user') => { sub: string; role: string } | undefined) }
+export const actorOf = (c: { get: (k: 'user') => { sub: string; role: string } | undefined }): Actor => ({ userId: c.get('user')!.sub, kind: c.get('user')!.role === 'admin' ? 'admin' : 'merchant' })
+export function merchantProduct(r: typeof schema.products.$inferSelect) {
+  return { ...publicProduct(rowToProduct(r)), active: r.active, listing: listingView(r) }
+}
+async function ownProduct(c: Ctx, id: string) {
+  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, id), eq(schema.products.merchantId, c.get('merchantId')!), eq(schema.products.hidden, false)))
+  if (!p) throw E.notFound('product')
+  return p
+}
+export async function assertSkuFree(merchantId: string, sku: string | null, exceptId?: string) {
+  if (!sku) return
+  const [dup] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.merchantId, merchantId), eq(schema.products.sku, sku)))
+  if (dup && dup.id !== exceptId) throw E.conflict('duplicate_sku', `رمز المنتج ${sku} مستخدم لمنتج آخر`, `SKU ${sku} is already used by another product`)
+}
+async function storeTrusted(merchantId: string) {
+  const [m] = await db.select({ t: schema.merchants.catalogTrusted }).from(schema.merchants).where(eq(schema.merchants.id, merchantId))
+  return !!m?.t
+}
+export async function listingHistory(productId: string) {
+  const rows = await db.select({ e: schema.listingEvents, name: schema.users.name }).from(schema.listingEvents).leftJoin(schema.users, eq(schema.users.id, schema.listingEvents.actorUserId))
+    .where(eq(schema.listingEvents.productId, productId)).orderBy(desc(schema.listingEvents.createdAt)).limit(100)
+  return rows.map(({ e, name }) => ({ id: e.id, action: e.action, from: e.fromStatus, to: e.toStatus, note: e.note, changes: e.changes, actorKind: e.actorKind, actorName: name, createdAt: e.createdAt.getTime() }))
+}
 
 const mid = (c: { get: (k: 'merchantId') => string | undefined }) => c.get('merchantId')!
-
-const zVariantGroups = z.array(z.object({
-  key: z.string().regex(/^[a-z0-9_-]{1,24}$/),
-  label: zL,
-  options: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{1,24}$/), label: zL, delta: z.number().min(0).max(100000) })).min(1).max(12),
-})).max(4)
-
-const zProductInput = z.object({
-  name: zL,
-  desc: zL,
-  category: zCategory,
-  extraCategories: z.array(zCategory).max(4).default([]),
-  price: z.number().positive().max(100000),
-  was: z.number().positive().max(100000).nullable().optional(),
-  stock: z.number().int().min(0).max(100000),
-  leadHours: z.number().int().min(1).max(24 * 14),
-  occasions: z.array(zOccasion).min(1),
-  recipients: z.array(zRecipient).min(1),
-  ages: z.array(zAge).min(1).nullable().optional(),
-  interests: z.array(zInterest).nullable().optional(),
-  variants: zVariantGroups.default([]),
-  personalize: zL.nullable().optional(),
-  imageUrl: z.string().url().max(500).nullable().optional(),
-  badge: z.enum(['new', 'best', 'sameday', 'limited']).nullable().optional(),
-  active: z.boolean().default(true),
-})
-
-function productValues(b: Partial<z.infer<typeof zProductInput>>, existingArt?: typeof schema.products.$inferSelect['art']) {
-  const out: Partial<typeof schema.products.$inferInsert> = {}
-  if (b.name) { out.nameAr = b.name.ar; out.nameEn = b.name.en }
-  if (b.desc) { out.descAr = b.desc.ar; out.descEn = b.desc.en }
-  if (b.category) out.category = b.category
-  if (b.extraCategories) out.extraCategories = b.extraCategories
-  if (b.price !== undefined) out.priceHalalas = toHalalas(b.price)
-  if (b.was !== undefined) out.wasHalalas = b.was == null ? null : toHalalas(b.was)
-  if (b.stock !== undefined) out.stock = b.stock
-  if (b.leadHours !== undefined) out.leadHours = b.leadHours
-  if (b.occasions) out.occasions = b.occasions
-  if (b.recipients) out.recipients = b.recipients
-  if (b.ages !== undefined) out.ages = b.ages ?? null
-  if (b.interests !== undefined) out.interests = b.interests ?? null
-  if (b.variants) out.variants = b.variants
-  if (b.personalize !== undefined) out.personalize = b.personalize ?? null
-  if (b.badge !== undefined) out.badge = b.badge ?? null
-  if (b.active !== undefined) out.active = b.active
-  if (b.imageUrl !== undefined) {
-    const art = { ...(existingArt ?? { k: 'giftbox' as const, c: 0 }) }
-    if (b.imageUrl) { art.url = b.imageUrl; delete art.img } else delete art.url
-    out.art = art
-  }
-  return out
-}
 
 async function catalogChanged() {
   await refreshCatalog()
@@ -87,7 +66,7 @@ export const merchantRoutes = new Hono<AppEnv>()
     const [m] = await db.select().from(schema.merchants).where(eq(schema.merchants.id, mid(c)))
     if (!m) throw E.notFound('merchant')
     return c.json({
-      merchant: { ...rowToMerchant(m), status: m.status, isPlaceholder: m.isPlaceholder, contactPhone: m.contactPhone, contactEmail: m.contactEmail, crNumber: m.crNumber },
+      merchant: { ...rowToMerchant(m), status: m.status, isPlaceholder: m.isPlaceholder, contactPhone: m.contactPhone, contactEmail: m.contactEmail, crNumber: m.crNumber, iban: maskIban(m.iban), logoUrl: m.logoUrl, verified: !!m.verifiedAt, catalogTrusted: m.catalogTrusted },
       myRole: c.get('staffRole') ?? (c.get('adminRole') ? `admin:${c.get('adminRole')}` : null),
       stats: await salesStats(30, m.id),
     })
@@ -95,6 +74,7 @@ export const merchantRoutes = new Hono<AppEnv>()
   .patch('/me', can('profile.manage'), v('json', z.object({
     tagline: zL.optional(), about: zL.optional(), prepTime: zL.optional(), cities: z.array(zCity).min(1).optional(),
     contactPhone: z.string().max(20).optional(), contactEmail: z.string().email().max(120).optional(),
+    iban: zIban.optional(), logoUrl: z.string().url().max(500).nullable().optional(),
   })), async (c) => {
     const b = c.req.valid('json')
     const set: Partial<typeof schema.merchants.$inferInsert> = { updatedAt: new Date() }
@@ -104,10 +84,37 @@ export const merchantRoutes = new Hono<AppEnv>()
     if (b.cities) set.cities = b.cities
     if (b.contactPhone !== undefined) set.contactPhone = b.contactPhone
     if (b.contactEmail !== undefined) set.contactEmail = b.contactEmail
+    if (b.logoUrl !== undefined) set.logoUrl = b.logoUrl
+    if (b.iban !== undefined) {
+      if (c.get('staffRole') && c.get('staffRole') !== 'owner') throw E.forbidden()
+      // A new payout account must be verified again by the platform.
+      set.iban = b.iban; set.verifiedAt = null
+    }
     const [m] = await db.update(schema.merchants).set(set).where(eq(schema.merchants.id, mid(c))).returning()
-    await audit(c, { action: 'store.profile_update', entityType: 'merchant', entityId: mid(c), after: b })
+    await audit(c, { action: 'store.profile_update', entityType: 'merchant', entityId: mid(c), after: { ...b, iban: b.iban ? maskIban(b.iban) : undefined } })
     await catalogChanged()
     return c.json({ merchant: rowToMerchant(m) })
+  })
+
+  /** Storefront setup checklist shown at the top of the merchant hub. */
+  .get('/onboarding', can('profile.read'), async (c) => {
+    const [m] = await db.select().from(schema.merchants).where(eq(schema.merchants.id, mid(c)))
+    if (!m) throw E.notFound('merchant')
+    const [counts] = await db.select({
+      total: sql<number>`count(*)::int`,
+      published: sql<number>`count(*) filter (where ${schema.products.listingStatus} = 'published')::int`,
+      submitted: sql<number>`count(*) filter (where ${schema.products.listingStatus} <> 'draft')::int`,
+    }).from(schema.products).where(and(eq(schema.products.merchantId, m.id), eq(schema.products.hidden, false)))
+    const steps = [
+      { id: 'profile', done: !!(m.taglineAr && m.aboutAr && m.cities.length) },
+      { id: 'logo', done: !!m.logoUrl },
+      { id: 'iban', done: !!m.iban },
+      { id: 'verified', done: !!m.verifiedAt },
+      { id: 'product', done: counts.total > 0 },
+      { id: 'submitted', done: counts.submitted > 0 },
+      { id: 'published', done: counts.published > 0 },
+    ]
+    return c.json({ steps, done: steps.every((s) => s.done) })
   })
 
   /* ---- orders ---- */
@@ -163,36 +170,77 @@ export const merchantRoutes = new Hono<AppEnv>()
   /* ---- products ---- */
   .get('/products', can('products.read'), async (c) => {
     const rows = await db.select().from(schema.products).where(and(eq(schema.products.merchantId, mid(c)), eq(schema.products.hidden, false))).orderBy(desc(schema.products.createdAt))
-    return c.json({ items: rows.map((r) => ({ ...publicProduct(rowToProduct(r)), active: r.active })) })
+    return c.json({ items: rows.map(merchantProduct), rules: settings().catalog })
   })
-  .post('/products', can('products.manage'), v('json', zProductInput), async (c) => {
-    const b = c.req.valid('json')
+  .post('/products', can('products.manage'), v('json', zProductInput.extend(zWriteMeta.shape)), async (c) => {
+    const { aiAccepted, submit, ...b } = c.req.valid('json')
     const id = `p_${randomToken(8).toLowerCase().replace(/[^a-z0-9]/g, '')}`
     const vals = productValues(b)
-    const [row] = await db.insert(schema.products).values({
-      ...vals, id, merchantId: mid(c), art: vals.art ?? { k: 'giftbox', c: 0 },
-      nameAr: b.name.ar, nameEn: b.name.en, category: b.category, priceHalalas: toHalalas(b.price), stock: b.stock,
-    } as typeof schema.products.$inferInsert).returning()
-    await recordMovement(db, { productId: id, delta: b.stock, reason: 'opening_balance', stockAfter: b.stock, actorUserId: userOf(c).sub })
-    await audit(c, { action: 'product.create', entityType: 'product', entityId: id, after: { name: b.name, price: b.price, stock: b.stock } })
-    await catalogChanged()
-    return c.json({ product: { ...publicProduct(rowToProduct(row)), active: row.active } }, 201)
-  })
-  .patch('/products/:id', can('products.manage'), v('json', zProductInput.partial()), async (c) => {
-    const id = c.req.param('id')
-    const [cur] = await db.select().from(schema.products).where(and(eq(schema.products.id, id), eq(schema.products.merchantId, mid(c))))
-    if (!cur) throw E.notFound('product')
-    const body = c.req.valid('json')
-    const row = await db.transaction(async (tx) => {
-      const [row] = await tx.update(schema.products).set({ ...productValues(body, cur.art), updatedAt: new Date() }).where(eq(schema.products.id, id)).returning()
-      if (body.stock !== undefined) await recordMovement(tx, { productId: id, delta: row.stock - cur.stock, reason: 'store_adjust', stockAfter: row.stock, actorUserId: userOf(c).sub })
+    const byAdmin = userOf(c).role === 'admin'
+    const now = new Date()
+    await assertSkuFree(mid(c), b.sku ?? null)
+    let row = await db.transaction(async (tx) => {
+      const [row] = await tx.insert(schema.products).values({
+        ...vals, id, merchantId: mid(c), art: vals.art ?? { k: 'giftbox', c: 0 },
+        nameAr: b.name.ar, nameEn: b.name.en, category: b.category, priceHalalas: toHalalas(b.price), stock: b.stock,
+        aiAssisted: aiAccepted ?? [],
+        // Products created by the platform on a store's behalf are approved by definition.
+        listingStatus: byAdmin ? 'published' : 'draft', ...(byAdmin ? { reviewedAt: now, publishedAt: now, submittedAt: now } : {}),
+      } as typeof schema.products.$inferInsert).returning()
+      await recordMovement(tx, { productId: id, delta: b.stock, reason: 'opening_balance', stockAfter: b.stock, actorUserId: userOf(c).sub })
+      await logListing(tx, row, { action: byAdmin ? 'admin_create' : 'create', to: row.listingStatus, actor: actorOf(c) })
       return row
     })
-    const keys = Object.keys(body) as (keyof typeof body)[]
-    const snap = (r: typeof cur) => ({ price: r.priceHalalas / 100, stock: r.stock, active: r.active })
-    await audit(c, { action: 'product.update', entityType: 'product', entityId: id, before: snap(cur), after: { ...snap(row), fields: keys } })
+    await audit(c, { action: 'product.create', entityType: 'product', entityId: id, after: { name: b.name, price: b.price, stock: b.stock, status: row.listingStatus, byAdmin, aiAccepted: aiAccepted ?? [] } })
+    if (submit && !byAdmin) row = await submitListing(row, actorOf(c))
     await catalogChanged()
-    return c.json({ product: { ...publicProduct(rowToProduct(row)), active: row.active } })
+    return c.json({ product: merchantProduct(row) }, 201)
+  })
+  .patch('/products/:id', can('products.manage'), v('json', zProductInput.partial().extend(zWriteMeta.shape)), async (c) => {
+    const id = c.req.param('id')
+    const cur = await ownProduct(c, id)
+    const { aiAccepted, submit, ...body } = c.req.valid('json')
+    if (body.sku !== undefined && body.sku !== cur.sku) await assertSkuFree(mid(c), body.sku ?? null, id)
+    const trusted = await storeTrusted(mid(c))
+    const r = await db.transaction(async (tx) => {
+      const r = await merchantEdit(tx, cur, body, actorOf(c), { trusted })
+      if (aiAccepted?.length) await tx.update(schema.products).set({ aiAssisted: [...new Set([...cur.aiAssisted, ...aiAccepted])] }).where(eq(schema.products.id, id))
+      if (body.stock !== undefined && r.row.stock !== cur.stock) await recordMovement(tx, { productId: id, delta: r.row.stock - cur.stock, reason: 'store_adjust', stockAfter: r.row.stock, actorUserId: userOf(c).sub })
+      return r
+    })
+    let row = r.row
+    const snap = (x: typeof cur) => ({ price: x.priceHalalas / 100, stock: x.stock, active: x.active, status: x.listingStatus })
+    await audit(c, { action: 'product.update', entityType: 'product', entityId: id, before: snap(cur), after: { ...snap(row), fields: r.keys, heldForReview: r.held, aiAccepted: aiAccepted ?? [] } })
+    if (r.held.length) await notifyReviewers(row, cur.listingStatus === 'published' ? 'revision' : 'listing')
+    if (submit) row = await submitListing(row, actorOf(c))
+    await catalogChanged()
+    return c.json({ product: merchantProduct(row), heldForReview: r.held })
+  })
+  .post('/products/:id/submit', can('products.manage'), async (c) => {
+    const row = await submitListing(await ownProduct(c, c.req.param('id')), actorOf(c))
+    await audit(c, { action: 'product.submit', entityType: 'product', entityId: row.id, after: { status: row.listingStatus } })
+    await catalogChanged()
+    return c.json({ product: merchantProduct(row) })
+  })
+  .post('/products/:id/withdraw', can('products.manage'), async (c) => {
+    const row = await withdrawListing(await ownProduct(c, c.req.param('id')), actorOf(c))
+    await audit(c, { action: 'product.withdraw', entityType: 'product', entityId: row.id })
+    return c.json({ product: merchantProduct(row) })
+  })
+  .post('/products/:id/publish', can('products.manage'), async (c) => {
+    const row = await publishListing(await ownProduct(c, c.req.param('id')), actorOf(c))
+    await audit(c, { action: 'product.publish', entityType: 'product', entityId: row.id })
+    await catalogChanged()
+    return c.json({ product: merchantProduct(row) })
+  })
+  .delete('/products/:id/revision', can('products.manage'), async (c) => {
+    const row = await discardRevision(await ownProduct(c, c.req.param('id')), actorOf(c))
+    await audit(c, { action: 'product.revision_discard', entityType: 'product', entityId: row.id })
+    return c.json({ product: merchantProduct(row) })
+  })
+  .get('/products/:id/history', can('products.read'), async (c) => {
+    const p = await ownProduct(c, c.req.param('id'))
+    return c.json({ items: await listingHistory(p.id) })
   })
   .get('/products/:id/inventory', can('products.read'), async (c) => {
     const id = c.req.param('id')
@@ -200,6 +248,12 @@ export const merchantRoutes = new Hono<AppEnv>()
     if (!p) throw E.notFound('product')
     const items = await movementsFor(id)
     return c.json({ stock: p.stock, items: items.map((m) => ({ ...m, createdAt: m.createdAt.getTime() })) })
+  })
+  /** Rule-based writing help (simulated AI). Nothing is saved until the merchant applies it. */
+  .post('/ai/product-assist', can('products.manage'), v('json', zAssistInput), async (c) => {
+    if (!settings().ai.productAssistEnabled) throw new ApiError(403, 'feature_disabled', 'مساعد المنتجات متوقف حالياً', 'The product assistant is switched off')
+    const [m] = await db.select().from(schema.merchants).where(eq(schema.merchants.id, mid(c)))
+    return c.json(productAssist(c.req.valid('json'), m ? { ar: m.nameAr, en: m.nameEn } : null))
   })
   .delete('/products/:id', can('products.manage'), async (c) => {
     const r = await db.update(schema.products).set({ active: false, updatedAt: new Date() })

@@ -15,6 +15,7 @@ import { catalogRoutes } from './routes/catalog'
 import { aiRoutes } from './routes/ai'
 import { orderRoutes } from './routes/orders'
 import { merchantRoutes } from './routes/merchant'
+import { importRoutes } from './routes/imports'
 import { adminRoutes } from './routes/admin'
 import { applicationRoutes } from './routes/applications'
 import { uploadRoutes } from './routes/uploads'
@@ -52,6 +53,7 @@ export function createApp() {
     .route('/me', meRoutes)
     .route('/me', accountRoutes)
     .route('/ai', aiRoutes)
+    .route('/merchant/imports', importRoutes)
     .route('/merchant', merchantRoutes)
     .route('/admin', adminRoutes)
     .route('/admin', adminOpsRoutes)

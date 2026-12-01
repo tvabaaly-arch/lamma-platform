@@ -10,15 +10,16 @@ import { ProductArt } from '../../components/ProductArt'
 import { SupportTickets } from '../../components/SupportTickets'
 import { Panel, Stat, Table, Td, Badge, Btn, Field, Modal, Loading, LField, inputCls, useResource, useAction, send, fmtDate } from '../../components/console'
 import { cx } from '../../components/ui'
+import { Catalog, Chips, OnboardingChecklist } from './CatalogOps'
 
 export const STORE_TABS = ['catalog', 'returns', 'reviews', 'promos', 'team', 'finance', 'settings', 'support'] as const
 export type StoreTab = (typeof STORE_TABS)[number]
 
-export function StoreOps({ tab, merchantId }: { tab: string; merchantId: string }) {
+export function StoreOps({ tab, merchantId, onNav }: { tab: string; merchantId: string; onNav?: (tab: string) => void }) {
   const user = useStore((s) => s.user)
   const as = user?.role === 'admin' ? merchantId : undefined // admins act on a store via X-Merchant-Id
   switch (tab) {
-    case 'catalog': return <Catalog as={as} />
+    case 'catalog': return <Catalog as={as} onGo={onNav} />
     case 'returns': return <Returns as={as} />
     case 'reviews': return <Reviews as={as} />
     case 'promos': return <Promos as={as} />
@@ -28,137 +29,6 @@ export function StoreOps({ tab, merchantId }: { tab: string; merchantId: string 
     case 'support': return <SupportTickets />
     default: return null
   }
-}
-
-/* ---------------- catalogue ---------------- */
-type Draft = {
-  id?: string; name: L; desc: L; category: string; price: string; was: string; stock: string; leadHours: string
-  occasions: string[]; recipients: string[]; ages: string[]; sizes: { ar: string; en: string; delta: string }[]; imageUrl: string | null; active: boolean
-}
-const blank = (): Draft => ({ name: { ar: '', en: '' }, desc: { ar: '', en: '' }, category: 'gifts', price: '', was: '', stock: '10', leadHours: '24', occasions: ['birthday'], recipients: ['friend'], ages: [], sizes: [], imageUrl: null, active: true })
-
-function Catalog({ as }: { as?: string }) {
-  const { tx, l, money, num } = useI18n()
-  const list = useResource<{ items: any[] }>('/merchant/products', [], as)
-  const { run, busy } = useAction()
-  const [draft, setDraft] = useState<Draft | null>(null)
-  const [ledgerFor, setLedgerFor] = useState<string | null>(null)
-  const edit = (p: any) => setDraft({
-    id: p.id, name: p.name, desc: p.desc, category: p.cat, price: String(p.price), was: p.was ? String(p.was) : '', stock: String(p.stock), leadHours: String(p.leadHours),
-    occasions: p.occasions, recipients: p.recipients, ages: p.ages ?? [], imageUrl: p.art?.url ?? null, active: p.active !== false,
-    sizes: (p.variants?.[0]?.options ?? []).map((o: any) => ({ ar: o.label.ar, en: o.label.en, delta: String(o.delta) })),
-  })
-  const after = async () => { await list.reload(); await bootstrapCatalog() }
-  return (
-    <>
-      <Panel title={tx(`كتالوج المتجر (${list.data?.items.length ?? 0})`, `Store catalogue (${list.data?.items.length ?? 0})`)} action={<Btn onClick={() => setDraft(blank())}>{tx('منتج جديد', 'New product')}</Btn>}>
-        {!list.data ? <Loading error={list.error} /> : (
-          <Table head={[tx('المنتج', 'Product'), tx('السعر', 'Price'), tx('المخزون', 'Stock'), tx('الحالة', 'Status'), '']} empty={tx('لا توجد منتجات بعد — أضف أول منتج', 'No products yet — add your first')}>
-            {list.data.items.map((p) => (
-              <tr key={p.id}>
-                <Td><div className="flex items-center gap-3"><div className="h-12 w-10 shrink-0 overflow-hidden rounded-lg"><ProductArt art={p.art} className="h-full w-full" /></div><div><div className="font-medium text-green">{l(p.name)}</div><div className="text-xs text-ink/45">{l(CATEGORIES.find((c) => c.id === p.cat)?.name ?? { ar: p.cat, en: p.cat })}</div></div></div></Td>
-                <Td>{money(p.price)}{p.was && <div className="text-xs text-ink/40 line-through">{money(p.was)}</div>}</Td>
-                <Td><span className={cx(p.stock <= 5 && 'font-semibold text-blush-700')}>{num(p.stock)}</span></Td>
-                <Td>{p.active ? <Badge tone="green">{tx('معروض', 'Live')}</Badge> : <Badge>{tx('مخفي', 'Hidden')}</Badge>}</Td>
-                <Td><div className="flex flex-wrap gap-2">
-                  <Btn small variant="outline" onClick={() => edit(p)}>{tx('تعديل', 'Edit')}</Btn>
-                  <Btn small variant="ghost" onClick={() => setLedgerFor(p.id)}>{tx('حركة المخزون', 'Stock history')}</Btn>
-                  {p.active && <Btn small variant="danger" disabled={busy} onClick={() => { if (confirm(tx('أرشفة المنتج؟ يبقى في الطلبات السابقة.', 'Archive this product? It stays in past orders.'))) void run(() => send('DELETE', `/merchant/products/${p.id}`, undefined, as), tx('أُرشف المنتج', 'Archived')).then(after) }}>{tx('أرشفة', 'Archive')}</Btn>}
-                </div></Td>
-              </tr>
-            ))}
-          </Table>
-        )}
-      </Panel>
-      <Modal open={!!draft} wide title={draft?.id ? tx('تعديل منتج', 'Edit product') : tx('منتج جديد', 'New product')} onClose={() => setDraft(null)}>
-        {draft && <ProductEditor draft={draft} setDraft={setDraft} as={as} onSaved={async () => { setDraft(null); await after() }} />}
-      </Modal>
-      <Modal open={!!ledgerFor} title={tx('حركة المخزون', 'Stock history')} onClose={() => setLedgerFor(null)}>{ledgerFor && <Ledger id={ledgerFor} as={as} />}</Modal>
-    </>
-  )
-}
-
-function Chips({ options, value, onChange }: { options: { id: string; name: L }[]; value: string[]; onChange: (v: string[]) => void }) {
-  const { l } = useI18n()
-  return <div className="flex flex-wrap gap-1.5">{options.map((o) => {
-    const on = value.includes(o.id)
-    return <button key={o.id} type="button" onClick={() => onChange(on ? value.filter((x) => x !== o.id) : [...value, o.id])} className={cx('rounded-full border px-3 py-1 text-xs transition', on ? 'border-green bg-green text-cream-50' : 'border-green/15 text-green hover:border-green/40')}>{l(o.name)}</button>
-  })}</div>
-}
-
-function ProductEditor({ draft, setDraft, as, onSaved }: { draft: Draft; setDraft: (d: Draft) => void; as?: string; onSaved: () => void }) {
-  const { tx, lang } = useI18n()
-  const { run, busy } = useAction()
-  const toast = useStore((s) => s.showToast)
-  const [uploading, setUploading] = useState(false)
-  const d = draft
-  const set = (p: Partial<Draft>) => setDraft({ ...d, ...p })
-  const num = (s: string) => s.replace(/[^\d.]/g, '')
-  const valid = d.name.ar && d.name.en && d.desc.ar && d.desc.en && Number(d.price) > 0 && d.occasions.length && d.recipients.length && (!d.was || Number(d.was) > Number(d.price))
-  const save = () => {
-    const body = {
-      name: d.name, desc: d.desc, category: d.category, price: Number(d.price), was: d.was ? Number(d.was) : null, stock: Number(d.stock || 0), leadHours: Number(d.leadHours || 24),
-      occasions: d.occasions, recipients: d.recipients, ages: d.ages.length ? d.ages : null, imageUrl: d.imageUrl, active: d.active,
-      variants: d.sizes.length ? [{ key: 'size', label: { ar: 'الحجم', en: 'Size' }, options: d.sizes.map((s, i) => ({ id: `o${i + 1}`, label: { ar: s.ar || s.en, en: s.en || s.ar }, delta: Number(s.delta || 0) })) }] : [],
-    }
-    return run(() => d.id ? send('PATCH', `/merchant/products/${d.id}`, body, as) : send('POST', '/merchant/products', body, as), tx('تم الحفظ — يظهر في المتجر فوراً', 'Saved — live on the storefront')).then((ok) => ok && onSaved())
-  }
-  const onFile = async (f: File | undefined) => {
-    if (!f) return
-    setUploading(true)
-    try { set({ imageUrl: await uploadImage(f, as) }) } catch (e) { toast(e instanceof ApiError ? e.text(lang) : 'Upload failed') } finally { setUploading(false) }
-  }
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
-        <div>
-          <div className="aspect-[4/5] overflow-hidden rounded-2xl bg-cream">{d.imageUrl ? <img src={d.imageUrl} alt="" className="h-full w-full object-cover" /> : <div className="grid h-full place-items-center text-xs text-ink/40">{tx('بدون صورة', 'No photo')}</div>}</div>
-          <label className="mt-2 block cursor-pointer rounded-full border border-green/20 py-1.5 text-center text-xs text-green hover:border-green/50">{uploading ? tx('جارٍ الرفع…', 'Uploading…') : tx('رفع صورة', 'Upload photo')}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void onFile(e.target.files?.[0])} /></label>
-        </div>
-        <div className="space-y-3">
-          <LField label={tx('الاسم', 'Name')} value={d.name} onChange={(v) => set({ name: v })} />
-          <LField label={tx('الوصف', 'Description')} value={d.desc} onChange={(v) => set({ desc: v })} textarea />
-        </div>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Field label={tx('القسم', 'Category')}><select className={inputCls} value={d.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{lang === 'ar' ? c.name.ar : c.name.en}</option>)}</select></Field>
-        <Field label={tx('السعر (ر.س)', 'Price (SAR)')}><input dir="ltr" className={inputCls} value={d.price} onChange={(e) => set({ price: num(e.target.value) })} /></Field>
-        <Field label={tx('السعر قبل الخصم', 'Was (before discount)')} hint={tx('اتركه فارغاً بدون خصم', 'Empty = no discount')}><input dir="ltr" className={inputCls} value={d.was} onChange={(e) => set({ was: num(e.target.value) })} /></Field>
-        <Field label={tx('المخزون', 'Stock')}><input dir="ltr" className={inputCls} value={d.stock} onChange={(e) => set({ stock: e.target.value.replace(/\D/g, '') })} /></Field>
-        <Field label={tx('وقت التجهيز (ساعة)', 'Prep time (h)')}><input dir="ltr" className={inputCls} value={d.leadHours} onChange={(e) => set({ leadHours: e.target.value.replace(/\D/g, '') })} /></Field>
-        <Field label={tx('الحالة', 'Status')}><select className={inputCls} value={d.active ? '1' : '0'} onChange={(e) => set({ active: e.target.value === '1' })}><option value="1">{tx('معروض', 'Live')}</option><option value="0">{tx('مخفي', 'Hidden')}</option></select></Field>
-      </div>
-      <Field label={tx('المناسبات', 'Occasions')}><Chips options={OCCASIONS} value={d.occasions} onChange={(v) => set({ occasions: v })} /></Field>
-      <Field label={tx('لمن تناسب', 'Suitable for')}><Chips options={RECIPIENTS} value={d.recipients} onChange={(v) => set({ recipients: v })} /></Field>
-      <Field label={tx('الفئة العمرية (للألعاب والأطفال)', 'Age groups (toys & kids)')}><Chips options={AGE_GROUPS} value={d.ages} onChange={(v) => set({ ages: v })} /></Field>
-      <div className="rounded-2xl bg-white p-4">
-        <div className="mb-2 flex items-center justify-between"><span className="text-sm font-medium text-green">{tx('الأحجام / الخيارات (اختياري)', 'Sizes / options (optional)')}</span><Btn small variant="outline" onClick={() => set({ sizes: [...d.sizes, { ar: '', en: '', delta: '0' }] })}>{tx('إضافة خيار', 'Add option')}</Btn></div>
-        {d.sizes.map((s, i) => (
-          <div key={i} className="mb-2 grid grid-cols-[1fr_1fr_110px_auto] gap-2">
-            <input aria-label="option ar" className={inputCls} placeholder="عربي" value={s.ar} onChange={(e) => set({ sizes: d.sizes.map((x, j) => (j === i ? { ...x, ar: e.target.value } : x)) })} />
-            <input aria-label="option en" dir="ltr" className={inputCls} placeholder="English" value={s.en} onChange={(e) => set({ sizes: d.sizes.map((x, j) => (j === i ? { ...x, en: e.target.value } : x)) })} />
-            <input aria-label="price add" dir="ltr" className={inputCls} placeholder="+SAR" value={s.delta} onChange={(e) => set({ sizes: d.sizes.map((x, j) => (j === i ? { ...x, delta: num(e.target.value) } : x)) })} />
-            <Btn small variant="ghost" onClick={() => set({ sizes: d.sizes.filter((_, j) => j !== i) })}>✕</Btn>
-          </div>
-        ))}
-        {d.sizes.length > 0 && <p className="text-xs text-ink/45">{tx('الخيار الأول هو الافتراضي؛ الرقم = الزيادة على السعر.', 'The first option is the default; the number is added to the price.')}</p>}
-      </div>
-      <Btn disabled={busy || uploading || !valid} onClick={save}>{tx('حفظ ونشر', 'Save & publish')}</Btn>
-    </div>
-  )
-}
-
-function Ledger({ id, as }: { id: string; as?: string }) {
-  const { tx, lang } = useI18n()
-  const r = useResource<{ stock: number; items: any[] }>(`/merchant/products/${id}/inventory`, [], as)
-  const reason = (x: string) => ({ opening_balance: tx('رصيد افتتاحي', 'Opening balance'), order_reserve: tx('طلب', 'Order'), order_release: tx('إرجاع للمخزون', 'Released'), store_adjust: tx('تعديل يدوي', 'Manual adjust') } as Record<string, string>)[x] ?? x
-  if (!r.data) return <Loading error={r.error} />
-  return (
-    <div><p className="mb-3 text-sm text-green">{tx('المخزون الحالي', 'Current stock')}: <strong>{r.data.stock}</strong></p>
-      <Table head={[tx('الوقت', 'Time'), tx('السبب', 'Reason'), tx('التغيير', 'Change'), tx('بعده', 'After')]}>
-        {r.data.items.map((m) => <tr key={m.id}><Td className="text-xs">{fmtDate(m.createdAt, lang)}</Td><Td>{reason(m.reason)} {m.orderId && <span dir="ltr" className="text-xs text-ink/45">{m.orderId}</span>}</Td><Td><span dir="ltr" className={m.delta < 0 ? 'text-blush-700' : 'text-green'}>{m.delta > 0 ? '+' : ''}{m.delta}</span></Td><Td>{m.stockAfter ?? '—'}</Td></tr>)}
-      </Table></div>
-  )
 }
 
 /* ---------------- returns ---------------- */
@@ -314,7 +184,8 @@ function StoreSettings({ as }: { as?: string }) {
   const [f, setF] = useState<any>(null)
   if (!r.data) return <Loading error={r.error} />
   const m = r.data.merchant
-  const F = f ?? { tagline: m.tagline, about: m.about, prepTime: m.prepTime, cities: m.cities, contactPhone: m.contactPhone ?? '', contactEmail: m.contactEmail ?? '' }
+  const F = f ?? { tagline: m.tagline, about: m.about, prepTime: m.prepTime, cities: m.cities, contactPhone: m.contactPhone ?? '', contactEmail: m.contactEmail ?? '', logoUrl: m.logoUrl ?? null, iban: '' }
+  const isOwner = r.data.myRole === 'owner' || r.data.myRole?.startsWith('admin')
   return (
     <Panel title={tx('إعدادات المتجر وصفحته', 'Store settings & storefront')} action={<Badge tone="gold">{tx('دورك', 'Your role')}: {r.data.myRole}</Badge>}>
       <div className="space-y-3">
@@ -326,8 +197,17 @@ function StoreSettings({ as }: { as?: string }) {
           <Field label={tx('جوال التواصل', 'Contact phone')}><input dir="ltr" className={inputCls} value={F.contactPhone} onChange={(e) => setF({ ...F, contactPhone: e.target.value })} /></Field>
           <Field label={tx('بريد التواصل (لإشعارات الطلبات)', 'Contact email (order alerts)')}><input dir="ltr" className={inputCls} value={F.contactEmail} onChange={(e) => setF({ ...F, contactEmail: e.target.value })} /></Field>
         </div>
+        <div className="grid gap-3 sm:grid-cols-[96px_1fr] sm:items-center">
+          <div className="grid h-24 w-24 place-items-center overflow-hidden rounded-3xl bg-cream">{F.logoUrl ? <img src={F.logoUrl} alt="" className="h-full w-full object-cover" /> : <span className="font-display text-3xl text-green">{m.initials}</span>}</div>
+          <div><label className="inline-block cursor-pointer rounded-full border border-green/20 px-4 py-1.5 text-xs text-green hover:border-green/50">{tx('رفع شعار المتجر', 'Upload store logo')}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={async (e) => { const file = e.target.files?.[0]; if (file) { try { setF({ ...F, logoUrl: await uploadImage(file, as) }) } catch { /* toast below */ } } }} /></label>
+            <p className="mt-1 text-xs text-ink/45">{tx('مربع، ٥١٢×٥١٢ بكسل على الأقل', 'Square, at least 512×512 px')}</p></div>
+        </div>
+        <Field label={tx('حساب الإيداع (IBAN)', 'Payout account (IBAN)')} hint={m.iban ? tx(`الحالي: ${m.iban}${m.verified ? ' · موثّق' : ' · بانتظار التوثيق'} — تغييره يتطلب توثيقاً جديداً`, `Current: ${m.iban}${m.verified ? ' · verified' : ' · awaiting verification'} — changing it requires new verification`) : tx('مطلوب لتحويل المستحقات', 'Needed for payouts')}>
+          <input dir="ltr" disabled={!isOwner} placeholder="SA00 0000 0000 0000 0000 0000" className={inputCls} value={F.iban} onChange={(e) => setF({ ...F, iban: e.target.value.toUpperCase() })} />
+        </Field>
+        <p className="text-xs text-ink/50">{m.verified ? <Badge tone="green">{tx('متجر موثّق', 'Verified store')}</Badge> : <Badge>{tx('غير موثّق بعد', 'Not verified yet')}</Badge>} {m.catalogTrusted && <Badge tone="gold">{tx('نشر بدون مراجعة', 'Publishes without review')}</Badge>}</p>
         <p className="text-xs text-ink/50">{tx(`العمولة: ${Math.round(m.commission * 100)}٪ · الحالة: ${m.status}`, `Commission: ${Math.round(m.commission * 100)}% · status: ${m.status}`)} · {l(m.name)}</p>
-        <Btn disabled={busy || !F.cities.length} onClick={() => run(() => send('PATCH', '/merchant/me', { tagline: F.tagline, about: F.about, prepTime: F.prepTime, cities: F.cities, contactPhone: F.contactPhone, ...(F.contactEmail ? { contactEmail: F.contactEmail } : {}) }, as), tx('تم حفظ إعدادات المتجر', 'Store settings saved')).then(async () => { await r.reload(); await bootstrapCatalog() })}>{tx('حفظ', 'Save')}</Btn>
+        <Btn disabled={busy || !F.cities.length} onClick={() => run(() => send('PATCH', '/merchant/me', { tagline: F.tagline, about: F.about, prepTime: F.prepTime, cities: F.cities, contactPhone: F.contactPhone, ...(F.contactEmail ? { contactEmail: F.contactEmail } : {}), ...(F.logoUrl !== (m.logoUrl ?? null) ? { logoUrl: F.logoUrl } : {}), ...(F.iban.trim() ? { iban: F.iban } : {}) }, as), tx('تم حفظ إعدادات المتجر', 'Store settings saved')).then(async (ok) => { if (ok) setF(null); await r.reload(); await bootstrapCatalog() })}>{tx('حفظ', 'Save')}</Btn>
       </div>
     </Panel>
   )

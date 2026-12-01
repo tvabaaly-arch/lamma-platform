@@ -4,12 +4,21 @@ import { db, schema } from '../db/client'
 export type Settings = {
   general: { platformName: { ar: string; en: string }; supportPhone: string; supportEmail: string; launchCity: string; defaultCommission: number }
   features: { reviewsEnabled: boolean; returnsEnabled: boolean; returnWindowDays: number; groupGiftingEnabled: boolean }
-  ai: { giftFinderEnabled: boolean; celebrationBuilderEnabled: boolean; engine: string; engineLabel: { ar: string; en: string }; maxBudget: number }
+  ai: { giftFinderEnabled: boolean; celebrationBuilderEnabled: boolean; productAssistEnabled: boolean; engine: string; engineLabel: { ar: string; en: string }; maxBudget: number }
+  catalog: CatalogRules
+}
+/** Product review rules. `reapprove` lists which edits to a published product need review before they go live. */
+export type CatalogRules = {
+  requireReview: boolean
+  autoPublishOnApprove: boolean
+  requireImage: boolean
+  reapprove: { price: boolean; priceThresholdPct: number; images: boolean; name: boolean; description: boolean; category: boolean; variants: boolean; occasions: boolean }
 }
 export const DEFAULTS: Settings = {
   general: { platformName: { ar: 'لَمّة', en: 'LAMMA' }, supportPhone: '', supportEmail: '', launchCity: 'riyadh', defaultCommission: 0.15 },
   features: { reviewsEnabled: true, returnsEnabled: true, returnWindowDays: 3, groupGiftingEnabled: false },
-  ai: { giftFinderEnabled: true, celebrationBuilderEnabled: true, engine: 'rules-v1', engineLabel: { ar: 'محرك اقتراحات قائم على قواعد (بدون ذكاء اصطناعي خارجي)', en: 'Rule-based suggestion engine (no external AI)' }, maxBudget: 20000 },
+  catalog: { requireReview: true, autoPublishOnApprove: true, requireImage: true, reapprove: { price: true, priceThresholdPct: 10, images: true, name: true, description: true, category: true, variants: false, occasions: false } },
+  ai: { giftFinderEnabled: true, celebrationBuilderEnabled: true, productAssistEnabled: true, engine: 'rules-v1', engineLabel: { ar: 'محرك اقتراحات قائم على قواعد (بدون ذكاء اصطناعي خارجي)', en: 'Rule-based suggestion engine (no external AI)' }, maxBudget: 20000 },
 }
 let cache: Settings = structuredClone(DEFAULTS)
 

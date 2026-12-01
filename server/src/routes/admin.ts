@@ -15,7 +15,9 @@ import * as orders from '../services/orders'
 import { adminStats } from '../services/stats'
 import { refundOrder, paymentsFor } from '../services/payments'
 import { allZones, upsertZone, getZone } from '../services/delivery'
-import { zCity } from '../lib/schemas'
+import { zCity, maskIban } from '../lib/schemas'
+
+const zVerification = z.object({ cr: z.boolean(), iban: z.boolean(), contact: z.boolean(), documents: z.boolean() })
 import { onMerchantApproved } from '../services/notify'
 import { notifyUsers } from '../services/inbox'
 
@@ -30,6 +32,7 @@ const merchantAdminView = async (ids?: string[]) => {
     .where(and(eq(schema.products.active, true), eq(schema.products.hidden, false))).groupBy(schema.products.merchantId)
   return rows.map((m) => ({
     ...rowToMerchant(m), status: m.status, isPlaceholder: m.isPlaceholder, contactPhone: m.contactPhone, contactEmail: m.contactEmail,
+    catalogTrusted: m.catalogTrusted, verified: !!m.verifiedAt, iban: maskIban(m.iban), logoUrl: m.logoUrl,
     crNumber: m.crNumber, createdAt: m.createdAt.getTime(), productCount: counts.find((x) => x.m === m.id)?.n ?? 0,
   }))
 }
@@ -55,11 +58,14 @@ export const adminRoutes = new Hono<AppEnv>()
     status: z.enum(['active', 'pending', 'suspended']).optional(),
     commission: z.number().min(0).max(0.5).optional(),
     isPlaceholder: z.boolean().optional(),
+    catalogTrusted: z.boolean().optional(),
+    verified: z.boolean().optional(),
   })), async (c) => {
     const id = c.req.param('id')
     const [before] = await db.select({ status: schema.merchants.status, commission: schema.merchants.commission, isPlaceholder: schema.merchants.isPlaceholder }).from(schema.merchants).where(eq(schema.merchants.id, id))
     if (!before) throw E.notFound('merchant')
-    const r = await db.update(schema.merchants).set({ ...c.req.valid('json'), updatedAt: new Date() }).where(eq(schema.merchants.id, id)).returning({ id: schema.merchants.id })
+    const { verified, ...rest } = c.req.valid('json')
+    const r = await db.update(schema.merchants).set({ ...rest, ...(verified !== undefined ? { verifiedAt: verified ? new Date() : null } : {}), updatedAt: new Date() }).where(eq(schema.merchants.id, id)).returning({ id: schema.merchants.id })
     await audit(c, { action: 'merchant.update', entityType: 'merchant', entityId: id, merchantId: id, before, after: c.req.valid('json') })
     await catalogChanged()
     return c.json({ merchant: (await merchantAdminView([r[0].id]))[0] })
@@ -79,19 +85,44 @@ export const adminRoutes = new Hono<AppEnv>()
   })
 
   /* ---- merchant applications ---- */
-  .get('/applications', requireAdmin('applications.review'), v('query', z.object({ status: z.enum(['pending', 'approved', 'rejected']).optional() })), async (c) => {
+  .get('/applications', requireAdmin('applications.review'), v('query', z.object({ status: z.enum(['pending', 'approved', 'rejected', 'needs_info']).optional() })), async (c) => {
     const { status } = c.req.valid('query')
     const rows = await db.select().from(schema.merchantApplications).where(status ? eq(schema.merchantApplications.status, status) : undefined).orderBy(desc(schema.merchantApplications.createdAt))
-    return c.json({ items: rows.map((a) => ({ ...a, phone: localPhone(a.phone) })) })
+    return c.json({ items: rows.map((a) => ({ ...a, phone: localPhone(a.phone), iban: maskIban(a.iban) })) })
   })
-  .post('/applications/:id/approve', requireAdmin('applications.review'), v('json', z.object({ commission: z.number().min(0).max(0.5).default(0.15), merchantId: z.string().regex(/^[a-z0-9-]{2,32}$/).optional() })), async (c) => {
-    const { commission, merchantId } = c.req.valid('json')
+  /** Verification checklist recorded by the reviewer (documents, payout account, contact). */
+  .patch('/applications/:id/verification', requireAdmin('applications.review'), v('json', zVerification.partial()), async (c) => {
+    const id = c.req.param('id')
+    if (!z.string().uuid().safeParse(id).success) throw E.notFound('application')
+    const [a] = await db.select().from(schema.merchantApplications).where(eq(schema.merchantApplications.id, id))
+    if (!a) throw E.notFound('application')
+    const verification = { ...a.verification, ...c.req.valid('json') }
+    await db.update(schema.merchantApplications).set({ verification }).where(eq(schema.merchantApplications.id, id))
+    await audit(c, { action: 'application.verify', entityType: 'merchant_application', entityId: id, before: a.verification, after: verification })
+    return c.json({ verification })
+  })
+  /** Ask the applicant for more information (they edit the application and resubmit). */
+  .post('/applications/:id/request-info', requireAdmin('applications.review'), v('json', z.object({ note: z.string().trim().min(3).max(500) })), async (c) => {
+    const id = c.req.param('id')
+    if (!z.string().uuid().safeParse(id).success) throw E.notFound('application')
+    const [a] = await db.update(schema.merchantApplications).set({ status: 'needs_info', reviewNote: c.req.valid('json').note, reviewedAt: new Date() })
+      .where(and(eq(schema.merchantApplications.id, id), eq(schema.merchantApplications.status, 'pending'))).returning()
+    if (!a) throw E.conflict('not_pending', 'الطلب ليس قيد المراجعة', 'The application is not pending')
+    await audit(c, { action: 'application.request_info', entityType: 'merchant_application', entityId: id, after: { note: a.reviewNote } })
+    await notifyUsers([a.userId], { type: 'store.needs_info', title: { ar: 'طلب متجرك يحتاج معلومات إضافية', en: 'Your store application needs more information' }, body: { ar: a.reviewNote!, en: a.reviewNote! }, link: '/sell' })
+    return c.json({ ok: true })
+  })
+  .post('/applications/:id/approve', requireAdmin('applications.review'), v('json', z.object({ commission: z.number().min(0).max(0.5).default(0.15), merchantId: z.string().regex(/^[a-z0-9-]{2,32}$/).optional(), verification: zVerification.partial().optional() })), async (c) => {
+    const { commission, merchantId, verification: checks } = c.req.valid('json')
     const id = c.req.param('id')
     if (!z.string().uuid().safeParse(id).success) throw E.notFound('application')
     const result = await db.transaction(async (tx) => {
       const [a] = await tx.select().from(schema.merchantApplications).where(eq(schema.merchantApplications.id, id)).for('update')
       if (!a) throw E.notFound('application')
       if (a.status !== 'pending') throw E.conflict('already_reviewed', 'تمت مراجعة الطلب مسبقاً', 'This application was already reviewed')
+      const verification = { ...a.verification, ...checks }
+      const open = (Object.keys(verification) as (keyof typeof verification)[]).filter((k) => !verification[k])
+      if (open.length) throw E.badRequest('verification_incomplete', `أكمل التحقق قبل الاعتماد: ${open.join('، ')}`, `Complete verification before approving: ${open.join(', ')}`, { open })
       const mid = merchantId ?? `${slug(a.storeNameEn)}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`
       const [exists] = await tx.select({ id: schema.merchants.id }).from(schema.merchants).where(eq(schema.merchants.id, mid))
       if (exists) throw E.conflict('merchant_id_taken', 'معرّف المتجر مستخدم', 'That merchant id is taken')
@@ -100,13 +131,14 @@ export const adminRoutes = new Hono<AppEnv>()
         categories: a.categories, cities: a.cities, since: new Date().getFullYear(), initials: a.storeNameAr.trim().charAt(0),
         hue: Math.floor(Math.random() * 5), commission, status: 'active', isPlaceholder: false,
         contactPhone: a.phone, contactEmail: a.email, crNumber: a.crNumber, prepTimeAr: '٢٤ ساعة', prepTimeEn: '24 hours',
+        iban: a.iban, verifiedAt: new Date(),
       })
-      await tx.update(schema.merchantApplications).set({ status: 'approved', merchantId: mid, reviewedAt: new Date() }).where(eq(schema.merchantApplications.id, a.id))
+      await tx.update(schema.merchantApplications).set({ status: 'approved', merchantId: mid, reviewedAt: new Date(), verification }).where(eq(schema.merchantApplications.id, a.id))
       const promoted = await tx.update(schema.users).set({ role: 'merchant', merchantId: mid }).where(and(eq(schema.users.id, a.userId), sql`${schema.users.role} <> 'admin'`)).returning({ id: schema.users.id })
       if (promoted.length) await tx.insert(schema.merchantStaff).values({ merchantId: mid, userId: a.userId, role: 'owner' }).onConflictDoUpdate({ target: schema.merchantStaff.userId, set: { merchantId: mid, role: 'owner' } })
       return { mid, a }
     })
-    await audit(c, { action: 'application.approve', entityType: 'merchant_application', entityId: id, merchantId: result.mid, after: { merchantId: result.mid, commission } })
+    await audit(c, { action: 'application.approve', entityType: 'merchant_application', entityId: id, merchantId: result.mid, after: { merchantId: result.mid, commission, verification: { ...result.a.verification, ...checks } } })
     await catalogChanged()
     onMerchantApproved({ email: result.a.email, storeNameAr: result.a.storeNameAr, contactName: result.a.contactName }) // after commit
     await notifyUsers([result.a.userId], { type: 'store.approved', title: { ar: `تم اعتماد متجرك ${result.a.storeNameAr}`, en: `Your store ${result.a.storeNameEn} is approved` }, body: { ar: 'سجّل الدخول من جديد لفتح لوحة التاجر', en: 'Sign in again to open the merchant hub' }, link: '/dashboard/merchant' })
@@ -116,9 +148,10 @@ export const adminRoutes = new Hono<AppEnv>()
     const id = c.req.param('id')
     if (!z.string().uuid().safeParse(id).success) throw E.notFound('application')
     const r = await db.update(schema.merchantApplications).set({ status: 'rejected', reviewNote: c.req.valid('json').note, reviewedAt: new Date() })
-      .where(and(eq(schema.merchantApplications.id, id), eq(schema.merchantApplications.status, 'pending'))).returning({ id: schema.merchantApplications.id })
+      .where(and(eq(schema.merchantApplications.id, id), inArray(schema.merchantApplications.status, ['pending', 'needs_info']))).returning({ id: schema.merchantApplications.id, userId: schema.merchantApplications.userId })
     if (!r.length) throw E.notFound('application')
     await audit(c, { action: 'application.reject', entityType: 'merchant_application', entityId: id, after: { note: c.req.valid('json').note } })
+    await notifyUsers([r[0].userId], { type: 'store.rejected', title: { ar: 'تعذّر قبول طلب متجرك', en: 'Your store application was not approved' }, body: { ar: c.req.valid('json').note, en: c.req.valid('json').note }, link: '/sell' })
     return c.json({ ok: true })
   })
 

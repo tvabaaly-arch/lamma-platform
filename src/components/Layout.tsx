@@ -369,8 +369,10 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 const MONO = [['#0F5A48', '#E1B15D'], ['#FF8F70', '#FFFFFF'], ['#E1B15D', '#0F5A48'], ['#FFC1B0', '#8E5B4E'], ['#8E5B4E', '#FFF5EC']]
-export function MerchantMonogram({ m, small, large }: { m: { hue: number; initials: string }; small?: boolean; large?: boolean }) {
-  const [bg, fg] = MONO[m.hue]
+export function MerchantMonogram({ m, small, large }: { m: { hue: number; initials: string; logo?: string }; small?: boolean; large?: boolean }) {
+  const [bg, fg] = MONO[m.hue] ?? MONO[0]
+  // A store logo uploaded in the merchant hub replaces the monogram.
+  if (m.logo) return <img src={m.logo} alt="" className={cx('shrink-0 rounded-full bg-white object-cover', small ? 'h-7 w-7' : large ? 'h-24 w-24 ring-4 ring-cream-50' : 'h-12 w-12')} />
   return (
     <span className={cx('relative grid shrink-0 place-items-center overflow-hidden rounded-full font-display font-semibold', small ? 'h-7 w-7 text-sm' : large ? 'h-24 w-24 text-4xl ring-4 ring-cream-50' : 'h-12 w-12 text-xl')} style={{ background: bg, color: fg }}>
       <svg viewBox="0 0 40 40" className="absolute inset-0 h-full w-full opacity-20" aria-hidden><path d="M20 4c1.5 9 3.5 11 12 12-8.5 1-10.5 3-12 12-1.5-9-3.5-11-12-12 8.5-1 10.5-3 12-12Z" fill={fg} transform="translate(8 8) scale(.6)" /></svg>
@@ -437,7 +439,7 @@ export function Toast() {
     return () => clearTimeout(t)
   }, [toast])
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[70] flex justify-center px-4 lg:bottom-8" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[100] flex justify-center px-4 lg:bottom-8" aria-live="polite">
       <AnimatePresence>
         {show && toast && (
           <motion.div key={toast.id} initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10 }} className="flex items-center gap-2 rounded-full bg-green px-5 py-3 text-sm text-cream-50 shadow-lift">

@@ -131,7 +131,13 @@ function wrapActions() {
         if (cur.price !== undefined) body.price = cur.price
         if (cur.stock !== undefined) body.stock = cur.stock
         if (cur.active !== undefined) body.active = cur.active
-        api.merchant.updateProduct(pid, body, isAdmin() ? p?.merchant : undefined).catch(toastError)
+        api.merchant.updateProduct(pid, body, isAdmin() ? p?.merchant : undefined).then((r: any) => {
+          // Price changes above the review threshold wait for platform approval; the approved price stays live.
+          if (r?.heldForReview?.length) {
+            const st = useStore.getState()
+            st.showToast(st.lang === 'ar' ? 'تغيير السعر بانتظار مراجعة لمّة — يبقى السعر الحالي ظاهراً حتى الاعتماد' : 'The price change awaits LAMMA review — the current price stays live until approved')
+          }
+        }).catch(toastError)
       }, 600))
     },
     setMerchantStatus: (id, status) => {

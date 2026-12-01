@@ -46,6 +46,10 @@ export type Product = {
   hidden?: boolean
   /** Also listed in these categories (e.g. a wallet that can be engraved shows in Personalized). */
   extraCats?: CategoryId[]
+  /** Extra photo URLs (live API). */
+  gallery?: string[]
+  seo?: { title: L; description: L; keywords: string[] }
+  sku?: string
   /** Suitable age groups. Omitted = suitable for everyone (flowers, cake, chocolate…). */
   ages?: AgeGroup[]
   interests?: Interest[]
@@ -57,6 +61,8 @@ export type Merchant = {
   tagline: L
   about: L
   cats: CategoryId[]
+  /** Store logo URL (live API, uploaded by the merchant). */
+  logo?: string
   cities: CityId[]
   rating: number
   reviews: number

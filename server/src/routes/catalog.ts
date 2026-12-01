@@ -7,7 +7,7 @@ import { type AppEnv, v } from '../lib/http'
 import { E } from '../lib/errors'
 import { zCategory, zCity, zCollection, zOccasion, zRecipient, zAge } from '../lib/schemas'
 import { assetBase, config } from '../config'
-import { catalogVersion, isListed, isMerchantActive, merchantState, productFromCache, publicProduct, queryProducts } from '../services/catalog'
+import { catalogVersion, isListed, isMerchantActive, merchantState, productFromCache, publicProduct, queryProducts, wasPublished } from '../services/catalog'
 
 const publicMerchant = (id: string) => {
   const m = MERCHANTS.find((x) => x.id === id)!
@@ -45,7 +45,7 @@ export const catalogRoutes = new Hono<AppEnv>()
       merchants: MERCHANTS.map((m) => publicMerchant(m.id)),
       products: PRODUCTS.map(publicProduct),
       /** Unlisted products (archived, hidden or from inactive stores) — for rendering order history only. */
-      archived: CATALOG.filter((p) => !isListed(p)).map((p) => ({ ...publicProduct(p), available: false })),
+      archived: CATALOG.filter((p) => !isListed(p) && wasPublished(p.id)).map((p) => ({ ...publicProduct(p), available: false })),
       reviews: REVIEW_POOL,
     })
   })
@@ -66,7 +66,7 @@ export const catalogRoutes = new Hono<AppEnv>()
 
   .get('/products/:id', (c) => {
     const p = productFromCache(c.req.param('id'))
-    if (!p || p.hidden || merchantState.get(p.merchant)?.status === 'suspended') throw E.notFound('product')
+    if (!p || p.hidden || !wasPublished(p.id) || merchantState.get(p.merchant)?.status === 'suspended') throw E.notFound('product')
     const related = PRODUCTS.filter((x) => x.id !== p.id && (x.cat === p.cat || inCategory(x, p.cat)) && (!p.ages || p.ages.some((a) => fitsAge(x, a))))
       .sort((a, b) => b.rating * b.reviews - a.rating * a.reviews).slice(0, 8)
     return c.json({ product: publicProduct(p), merchant: publicMerchant(p.merchant), related: related.map(publicProduct) })
@@ -74,7 +74,7 @@ export const catalogRoutes = new Hono<AppEnv>()
 
   .get('/merchants', v('query', z.object({ city: zCity.optional(), cat: zCategory.optional() })), (c) => {
     const { city, cat } = c.req.valid('query')
-    const items = MERCHANTS.filter((m) => isMerchantActive(m.id) && (!city || m.cities.includes(city as never)) && (!cat || m.cats.includes(cat)))
+    const items = MERCHANTS.filter((m) => isMerchantActive(m.id) && (!city || m.cities.includes(city as never)) && (!cat || m.cats.includes(cat as never)))
     return c.json({ items: items.map((m) => publicMerchant(m.id)) })
   })
 

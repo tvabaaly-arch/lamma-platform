@@ -69,7 +69,7 @@ export async function seed({ withOrders = true, log = true } = {}) {
       priceHalalas: toHalalas(p.price), wasHalalas: p.was ? toHalalas(p.was) : null,
       rating: p.rating, reviews: p.reviews, stock: p.stock, leadHours: p.leadHours,
       occasions: p.occasions, recipients: p.recipients, ages: p.ages ?? null, interests: p.interests ?? null,
-      variants: p.variants, personalize: p.personalize ?? null, art: p.art, badge: p.badge ?? null,
+      variants: p.variants, personalize: p.personalize ?? null, art: p.art, badge: p.badge ?? null, listingStatus: 'published' as const, publishedAt: new Date(),
       hidden: !!p.hidden, createdAt: new Date(p.created),
     })))
   }

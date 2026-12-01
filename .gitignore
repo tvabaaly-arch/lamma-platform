@@ -27,6 +27,8 @@ Thumbs.db
 # API server runtime files
 server/uploads/
 server/.test-uploads/
+server/.test-uploads-private/
+server/uploads-private/
 
 # local backups (never committed)
 backups/

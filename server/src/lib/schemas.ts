@@ -5,9 +5,11 @@ import { SLOTS, PAYMENT_METHODS } from '../../../src/lib/model'
 import { normalizeSaudiPhone } from './phone'
 
 const ids = <T extends { id: string }>(xs: readonly T[]) => xs.map((x) => x.id) as [string, ...string[]]
-// Category ids are fixed in code (the storefront and gift engine rely on them).
+// Built-in category ids (the gift engine knows these). Admins can add more; the set is refreshed from the database.
 export const CATEGORY_IDS = ['flowers', 'cakes', 'chocolate', 'balloons', 'decoration', 'gifts', 'desserts', 'custom', 'kids', 'beauty', 'perfume', 'men', 'lifestyle'] as const
-export const zCategory = z.enum(CATEGORY_IDS)
+export const knownCategories = new Set<string>(CATEGORY_IDS)
+export const zCategorySlug = z.string().regex(/^[a-z][a-z0-9-]{1,31}$/, 'Use lowercase letters, digits and hyphens')
+export const zCategory = zCategorySlug.refine((id) => knownCategories.has(id), { message: 'Unknown category' })
 export const zCity = z.enum(ids(CITIES))
 export const zOccasion = z.enum(ids(OCCASIONS))
 export const zRecipient = z.enum(ids(RECIPIENTS))
@@ -48,3 +50,7 @@ export const zBrief = z.object({
 })
 
 export { CATEGORIES }
+
+/** Saudi IBAN: SA + 22 digits (spaces allowed on input). */
+export const zIban = z.string().transform((s) => s.replace(/\s+/g, '').toUpperCase()).pipe(z.string().regex(/^SA\d{22}$/, 'Saudi IBAN: SA followed by 22 digits'))
+export const maskIban = (iban: string | null | undefined) => (iban ? `${iban.slice(0, 4)} •••• ${iban.slice(-4)}` : null)

@@ -90,6 +90,40 @@ export async function uploadImage(file: File, merchantId?: string): Promise<stri
   return data.url as string
 }
 
+/** POST multipart/form-data (file uploads with extra fields). */
+export async function postForm<T>(path: string, fields: Record<string, string | Blob>, merchantId?: string): Promise<T> {
+  const go = () => {
+    const fd = new FormData()
+    for (const [k, v] of Object.entries(fields)) fd.append(k, v)
+    const headers: Record<string, string> = {}
+    if (session) headers.authorization = `Bearer ${session.accessToken}`
+    if (merchantId) headers['x-merchant-id'] = merchantId
+    return fetch(`${API_URL}/api/v1${path}`, { method: 'POST', headers, body: fd })
+  }
+  let res = await go()
+  if (res.status === 401 && session && (await tryRefresh())) res = await go()
+  const data = await res.json().catch(() => null)
+  if (!res.ok) { const e = data?.error ?? {}; throw new ApiError(res.status, e.code ?? 'error', e.message ?? 'Request failed', e.messageAr ?? 'تعذر تنفيذ الطلب', e.details) }
+  return data as T
+}
+
+/** Download a file from an authenticated endpoint (opens the browser's save dialog, or a new tab for documents). */
+export async function downloadFile(path: string, fileName: string, merchantId?: string, open = false) {
+  const go = () => {
+    const headers: Record<string, string> = {}
+    if (session) headers.authorization = `Bearer ${session.accessToken}`
+    if (merchantId) headers['x-merchant-id'] = merchantId
+    return fetch(`${API_URL}/api/v1${path}`, { headers })
+  }
+  let res = await go()
+  if (res.status === 401 && session && (await tryRefresh())) res = await go()
+  if (!res.ok) throw new ApiError(res.status, 'download_failed', 'Download failed', 'تعذّر تنزيل الملف')
+  const url = URL.createObjectURL(await res.blob())
+  if (open) { window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60_000); return }
+  const a = document.createElement('a'); a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 export type PaymentStart = { provider: string; demo: boolean; test: boolean; paymentId: string; kind: 'confirm' | 'redirect'; url?: string }
 
 /** Where a hosted payment page sends the customer back (the order id is appended by the API). */

@@ -43,6 +43,13 @@
       "when": 1796112899730,
       "tag": "0005_suborder_discount",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796117055513,
+      "tag": "0006_catalog_workflow",
+      "breakpoints": true
     }
   ]
 }

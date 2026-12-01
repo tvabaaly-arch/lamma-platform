@@ -13,6 +13,7 @@ import { STATUS_LABEL } from './Order'
 import { apiMode } from '../lib/api'
 import { Login } from './Account'
 import { StoreOps } from './merchant/StoreOps'
+import { OnboardingChecklist } from './merchant/CatalogOps'
 
 const NEXT_ACTION: Partial<Record<SubStatus, { ar: string; en: string }>> = {
   placed: { ar: 'قبول الطلب', en: 'Accept order' },
@@ -130,6 +131,7 @@ function Hub() {
             <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
               {tab === 'overview' && (
                 <div className="space-y-6">
+                  {apiMode && <OnboardingChecklist as={user?.role === 'admin' ? m.id : undefined} onGo={setTab} />}
                   <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                     <Kpi label={tx('المبيعات (١٤ يوم)', 'Sales (14 days)')} value={money(rev14)} {...(apiMode ? { hint: tx(`${revOrders.length} طلب`, `${revOrders.length} orders`) } : { delta: 12, hint: tx('مقابل الفترة السابقة', 'vs prior period') })} />
                     <Kpi label={tx('طلبات نشطة', 'Active orders')} value={num(pending.length)} hint={tx('تحتاج إجراء', 'need action')} />
@@ -267,7 +269,7 @@ function Hub() {
                   </div>
                 </div>
               )}
-              {apiMode && <StoreOps tab={tab} merchantId={m.id} />}
+              {apiMode && <StoreOps tab={tab} merchantId={m.id} onNav={setTab} />}
             </motion.div>
           </AnimatePresence>
         </div>

@@ -93,6 +93,8 @@ jobs:
           SH
           chmod +x /tmp/restart-api.sh
           RESTART_CMD=/tmp/restart-api.sh node e2e/marketplace-flow.mjs http://localhost:4173/ http://localhost:8787
+      - name: End-to-end catalogue journey (onboarding → verification → Excel import → review → publish → reapproval, with an API restart)
+        run: RESTART_CMD=/tmp/restart-api.sh node e2e/catalog-flow.mjs http://localhost:4173/ http://localhost:8787
       - name: End-to-end (desktop)
         run: node e2e/api-flow.mjs http://localhost:4173/ http://localhost:8787 1440 900
       - name: Sandbox gateway — second API instance, same database

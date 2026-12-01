@@ -260,3 +260,19 @@ All endpoints are permission-checked (see `server/src/lib/permissions.ts`), and 
 | CMS | `GET/POST /admin/cms` · `PATCH /admin/cms/:id` (announcement, banner or hero; internal links only; optional schedule) |
 | Settings | `GET /admin/settings` · `PUT /admin/settings/general` · `PUT /admin/settings/features` · `PUT /admin/settings/ai` (switch the Gift Finder / Celebration Builder off, cap the budget) |
 | Staff | `GET /admin/permissions` (matrix) · `GET /admin/users?role=admin` · `PATCH /admin/users/:id { role, adminRole }` |
+
+## Merchant catalogue & onboarding
+
+| Area | Endpoints |
+| --- | --- |
+| Application | `POST /merchant-applications` (adds `iban?`, `documents?: [{ kind: cr\|id\|iban\|license\|other, url: <key>, name }]`) · `PATCH /merchant-applications/:id` (while pending / needs_info → back to pending) · `POST /merchant-applications/documents` (multipart `file`: PDF/JPG/PNG/WebP ≤ 5 MB, stored privately → `{ key }`) · `GET /merchant-applications/documents/:key` (applicant or reviewers only) |
+| Verification (owner) | `PATCH /admin/applications/:id/verification { cr, iban, contact, documents }` · `POST /admin/applications/:id/request-info { note }` · `POST /admin/applications/:id/approve { commission, verification? }` → `400 verification_incomplete` until all four checks are true |
+| Store setup | `GET /merchant/onboarding` (checklist) · `PATCH /merchant/me` adds `logoUrl`, `iban` (owner only; resets verification) |
+| Products | `POST/PATCH /merchant/products` add `sku`, `gallery[]`, `seo { title, description, keywords }`, `aiAccepted[]`, `submit`. New store products start as **draft**; created by an admin (`X-Merchant-Id`) → published. PATCH returns `heldForReview: [fields]` when edits to a live product wait for review. Every product carries `listing { status, note, revision { status, fields, diff[] } … }` |
+| Workflow (store) | `POST /merchant/products/:id/submit` · `/withdraw` · `/publish` (when approved and auto-publish is off) · `DELETE /merchant/products/:id/revision` · `GET /merchant/products/:id/history` |
+| Assistant | `POST /merchant/ai/product-assist { name, desc?, category?, leadHours?, hasVariants? }` → `{ simulated: true, desc, categories[], occasions[], recipients[], seo }` (no prices) |
+| Import | `GET /merchant/imports/template?format=xlsx\|csv` · `POST /merchant/imports/preview` (multipart `file`, `mode: skip\|update`, `images: {"file.jpg": url}`) → rows `new\|update\|duplicate\|error` with errors/warnings · `POST /merchant/imports/:id/commit { submit }` (once, within 24 h) · `GET /merchant/imports` |
+| Review (owner) | `GET /admin/listings?status=queue\|revisions\|draft\|submitted\|in_review\|changes_requested\|approved\|rejected\|published` · `GET /admin/listings/:id` (product, diff, history) · `POST /admin/listings/:id/claim\|approve\|reject\|request-changes\|publish { note }` (note required to reject / request changes) |
+| Rules (owner) | `PUT /admin/settings/catalog { requireReview, autoPublishOnApprove, requireImage, reapprove { price, priceThresholdPct, images, name, description, category, variants, occasions } }` · `PUT /admin/settings/ai { productAssistEnabled }` · `PATCH /admin/merchants/:id { catalogTrusted, verified }` · `POST /admin/categories { id, name, blurb, sort, icon, imageUrl? }` |
+
+Only **published** products appear in the public catalogue; drafts and products under review return 404 from `GET /products/:id`.

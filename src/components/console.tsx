@@ -3,6 +3,7 @@
  * Brand tokens only; RTL-first; every list loads from the API through useResource().
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { request, ApiError } from '../lib/api'
 import { useStore } from '../lib/store'
 import { useI18n } from '../lib/i18n'
@@ -112,13 +113,15 @@ export function Modal({ open, title, onClose, children, wide }: { open: boolean;
     return () => window.removeEventListener('keydown', k)
   }, [open, onClose])
   if (!open) return null
-  return (
+  // Portal: animated (transformed) page containers would otherwise trap the fixed overlay.
+  return createPortal(
     <div className="fixed inset-0 z-[90] grid place-items-center bg-ink/40 p-4" role="dialog" aria-modal="true" onClick={onClose}>
       <div className={cx('max-h-[90vh] w-full overflow-y-auto rounded-[28px] bg-cream-50 p-5 shadow-lift md:p-7', wide ? 'max-w-3xl' : 'max-w-lg')} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between gap-3"><h3 className="font-display text-xl font-semibold text-green">{title}</h3><button onClick={onClose} aria-label="close" className="grid h-9 w-9 place-items-center rounded-full text-green hover:bg-green/5">✕</button></div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

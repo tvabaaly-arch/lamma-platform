@@ -67,6 +67,21 @@ Status legend: ✅ done and tested · 🟡 in progress or partial · ⬜ not sta
 | Required journey: approval → publish → purchase → fulfilment → tracking → commission → **API restart** → data intact → cross-store access refused | ✅ | `e2e/marketplace-flow.mjs`: 23/23 (also in CI) |
 | Fixes found by tests: checkout delivery slots now use Saudi time on any device; a cross-store order lookup returned 500 instead of 404; the Sell form lost contact details when signing in on the page | ✅ | Regression tests added |
 
+## Merchant catalogue & onboarding ✅
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Onboarding: application with IBAN and verification documents (stored privately, served only to the applicant and reviewers); owner checklist (CR, IBAN, contact, documents) required before approval; "needs more info" → applicant updates → resubmits; storefront setup checklist in the merchant hub (profile, logo, IBAN, verified, first product, submitted, published) | ✅ | `routes/applications.ts`, `admin.ts`; `src/pages/Sell.tsx`, `admin/CatalogAdmin.tsx` |
+| Bulk import (Excel .xlsx or CSV): Excel/CSV templates (with Values and Help sheets), Arabic or English headers, photo mapping by file name, row validation with the product-form rules, duplicate SKU detection (in file and in store), possible-duplicate name warnings, preview stored server-side, single commit, skip or update mode, optional submit-for-review | ✅ | `services/imports.ts`, `routes/imports.ts`; import wizard in `merchant/CatalogOps.tsx` |
+| Product management: main photo and up to 8 gallery photos, price and was-price, options with price deltas, stock with ledger, preparation time, availability, SKU, SEO title/description/keywords | ✅ | `merchant/CatalogOps.tsx`; product page shows the gallery and SEO title/description |
+| Writing assistant (rule-based, labelled simulated; no prices): Arabic/English description, category, occasions, recipients and SEO suggestions; nothing is saved until the merchant applies it; accepted fields recorded | ✅ | `services/product-assist.ts`; owner switch in Settings |
+| Publishing workflow: Draft → Submitted → Under review → Approved / Changes requested / Rejected → Published, with reasons, notifications and a full history per product | ✅ | `services/listing.ts`; `listing_events` table |
+| Reapproval rules (owner-configurable): price (with % threshold), photos, name, description/SEO, category, options, occasions. Critical edits to a live product are held as a pending change while the approved version stays live; stock, preparation time and availability apply at once; trusted stores skip review | ✅ | Settings → review rules; `test/catalog.test.ts` |
+| Owner tools: review queue (new listings and changes, with before/after), store catalogues (create/edit/import on a store's behalf: published directly, audited), add categories, trusted stores, listing suspension, commissions | ✅ | `admin/CatalogAdmin.tsx` |
+| Required journey: onboarding → approval → Excel import → review → publication → customer visibility → product update → reapproval (+ API restart, isolation) | ✅ | `e2e/catalog-flow.mjs`: 31/31 (also in CI) |
+
+Existing products were migrated as **published** (migration `0006`, additive); the dev database was backed up first.
+
 ## Phase 4 — AI ⬜
 Gift Intelligence concierge, Celebration Architect, natural-language discovery, LAMMA Moment, group gifting (planning and invites), occasion calendar reminders. Every output is validated by the commerce engine.
 
@@ -90,6 +105,9 @@ Pen test, Vite 6+ upgrade, accessibility audit, load test, observability, stagin
 | 2026-12-01 | API (Vitest, real Postgres) | 81 / 81 ✓ (3 consecutive runs) |
 | 2026-12-01 | Browser: marketplace journey with API restart (23), customer/merchant/admin journey desktop and mobile (23 each), sandbox payments (7) | ✓ |
 | 2026-12-01 | Offline demo smoke | ✓ 0 errors |
+| 2026-12-01 | API after catalogue & onboarding | 96 / 96 ✓ |
+| 2026-12-01 | Browser: catalogue journey (31), marketplace (23), customer/merchant/admin desktop and mobile (23 each), sandbox (7); UI tour of 16 owner sections, 12 merchant tabs, 9 account tabs on desktop and mobile: 0 errors, no overflow | ✓ |
+| 2026-12-01 | Offline demo smoke (27 routes × 2 viewports) | ✓ 0 errors |
 
 ## Blockers / decisions needed from the owner
 

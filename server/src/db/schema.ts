@@ -10,7 +10,9 @@ export const subOrderStatus = pgEnum('sub_order_status', ['placed', 'accepted', 
 export const paymentStatus = pgEnum('payment_status', ['pending', 'paid', 'failed', 'refunded', 'expired', 'partially_refunded'])
 export const paymentAttemptStatus = pgEnum('payment_attempt_status', ['requires_action', 'paid', 'failed', 'cancelled'])
 export const refundStatus = pgEnum('refund_status', ['pending', 'succeeded', 'failed'])
-export const applicationStatus = pgEnum('application_status', ['pending', 'approved', 'rejected'])
+export const applicationStatus = pgEnum('application_status', ['pending', 'approved', 'rejected', 'needs_info'])
+/** Product publishing workflow. Only `published` products are listed in the storefront. */
+export const listingStatus = pgEnum('listing_status', ['draft', 'submitted', 'in_review', 'changes_requested', 'approved', 'rejected', 'published'])
 /** Platform admin roles (granular permissions live in src/lib/permissions.ts). */
 export const adminRole = pgEnum('admin_role', ['super', 'ops', 'finance', 'catalog', 'support'])
 export const staffRole = pgEnum('merchant_staff_role', ['owner', 'manager', 'catalog', 'fulfilment', 'finance'])
@@ -45,9 +47,22 @@ export const merchants = pgTable('merchants', {
   contactPhone: text('contact_phone'),
   contactEmail: text('contact_email'),
   crNumber: text('cr_number'),
+  /** Payout account (IBAN), verified during onboarding. */
+  iban: text('iban'),
+  logoUrl: text('logo_url'),
+  /** Set when the platform verified the store's documents (CR, IBAN, contact). */
+  verifiedAt: ts('verified_at'),
+  /** Trusted stores publish without product review (reapproval rules still apply unless trusted). */
+  catalogTrusted: boolean('catalog_trusted').notNull().default(false),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 })
+
+export type ApplicationDoc = { kind: 'cr' | 'id' | 'iban' | 'license' | 'other'; url: string; name: string }
+export type Verification = { cr: boolean; iban: boolean; contact: boolean; documents: boolean }
+export type ProductSeo = { title: L; description: L; keywords: string[] }
+/** Changes to a published product waiting for platform review (API input shape, prices in SAR). */
+export type PendingRevision = { changes: Record<string, unknown>; fields: string[]; status: 'submitted' | 'in_review' | 'changes_requested' | 'rejected'; note: string | null; submittedAt: string; byUserId: string }
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -128,9 +143,55 @@ export const products = pgTable('products', {
   /** Platform moderation: a blocked product is never listed, whatever the store sets. */
   blockedAt: ts('blocked_at'),
   blockReason: text('block_reason'),
+  /** Publishing workflow (draft → submitted → in_review → approved/rejected/changes_requested → published). */
+  listingStatus: listingStatus('listing_status').notNull().default('draft'),
+  reviewNote: text('review_note'),
+  sku: text('sku'),
+  /** Extra photos (absolute URLs) shown after the main image. */
+  gallery: text('gallery').array().notNull().default(sql`'{}'`),
+  seo: jsonb('seo').$type<ProductSeo>(),
+  pendingRevision: jsonb('pending_revision').$type<PendingRevision>(),
+  /** Fields whose content the merchant accepted from the (rule-based) assistant. */
+  aiAssisted: text('ai_assisted').array().notNull().default(sql`'{}'`),
+  submittedAt: ts('submitted_at'),
+  reviewedAt: ts('reviewed_at'),
+  publishedAt: ts('published_at'),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
-}, (t) => [index('products_merchant_idx').on(t.merchantId), index('products_category_idx').on(t.category)])
+}, (t) => [index('products_merchant_idx').on(t.merchantId), index('products_category_idx').on(t.category), index('products_listing_idx').on(t.listingStatus),
+  uniqueIndex('products_merchant_sku_uq').on(t.merchantId, t.sku).where(sql`sku is not null`)])
+
+/** Every publishing-workflow step for a product (who, what, why). */
+export const listingEvents = pgTable('listing_events', {
+  id: serial('id').primaryKey(),
+  productId: text('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  merchantId: text('merchant_id').notNull(),
+  action: text('action').notNull(),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status'),
+  note: text('note'),
+  changes: jsonb('changes'),
+  actorUserId: uuid('actor_user_id'),
+  actorKind: text('actor_kind').notNull(),
+  createdAt: created(),
+}, (t) => [index('listing_events_product_idx').on(t.productId, t.createdAt)])
+
+export type ImportRow = { row: number; status: 'new' | 'update' | 'duplicate' | 'error'; sku: string | null; name: string; errors: string[]; warnings: string[]; input: Record<string, unknown> | null; existingId: string | null }
+/** Bulk catalogue imports (Excel/CSV): preview stored server-side, committed once. */
+export const productImports = pgTable('product_imports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantId: text('merchant_id').notNull().references(() => merchants.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull(),
+  fileName: text('file_name').notNull(),
+  mode: text('mode').notNull().default('skip'),
+  status: text('status').notNull().default('previewed'),
+  rows: jsonb('rows').$type<ImportRow[]>().notNull(),
+  createdCount: integer('created_count').notNull().default(0),
+  updatedCount: integer('updated_count').notNull().default(0),
+  skippedCount: integer('skipped_count').notNull().default(0),
+  createdAt: created(),
+  committedAt: ts('committed_at'),
+}, (t) => [index('product_imports_merchant_idx').on(t.merchantId, t.createdAt)])
 
 export type Party = { name: string; phone: string; city: string; district: string; address: string }
 export type CardData = { design: number; message: string; from: string; hidePrice: boolean }
@@ -284,6 +345,9 @@ export const merchantApplications = pgTable('merchant_applications', {
   email: text('email'),
   crNumber: text('cr_number'),
   about: text('about').notNull().default(''),
+  iban: text('iban'),
+  documents: jsonb('documents').$type<ApplicationDoc[]>().notNull().default([]),
+  verification: jsonb('verification').$type<Verification>().notNull().default({ cr: false, iban: false, contact: false, documents: false }),
   status: applicationStatus('status').notNull().default('pending'),
   reviewNote: text('review_note'),
   merchantId: text('merchant_id').references(() => merchants.id),
