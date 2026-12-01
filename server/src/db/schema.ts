@@ -60,6 +60,9 @@ export const users = pgTable('users', {
   merchantId: text('merchant_id').references(() => merchants.id, { onDelete: 'set null' }),
   lang: text('lang').notNull().default('ar'),
   isDemo: boolean('is_demo').notNull().default(false),
+  /** Suspended accounts cannot sign in or place orders. */
+  blockedAt: ts('blocked_at'),
+  blockReason: text('block_reason'),
   createdAt: created(),
   lastLoginAt: ts('last_login_at'),
 })
@@ -92,6 +95,7 @@ export const categories = pgTable('categories', {
   blurbEn: text('blurb_en').notNull().default(''),
   art: jsonb('art').$type<Art>().notNull(),
   sort: integer('sort').notNull().default(0),
+  active: boolean('active').notNull().default(true),
 })
 
 export const products = pgTable('products', {
@@ -121,6 +125,9 @@ export const products = pgTable('products', {
   active: boolean('active').notNull().default(true),
   /** Legacy illustrated item kept for old orders but not shown in the storefront. */
   hidden: boolean('hidden').notNull().default(false),
+  /** Platform moderation: a blocked product is never listed, whatever the store sets. */
+  blockedAt: ts('blocked_at'),
+  blockReason: text('block_reason'),
   createdAt: created(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 }, (t) => [index('products_merchant_idx').on(t.merchantId), index('products_category_idx').on(t.category)])
@@ -191,6 +198,12 @@ export const subOrders = pgTable('sub_orders', {
   deliveryAttempts: integer('delivery_attempts').notNull().default(0),
   exceptionReason: text('exception_reason'),
   zoneCode: text('zone_code'),
+  /** This part's share of the order discount (halalas) and who funds it (store coupon vs platform coupon). */
+  discount: integer('discount').notNull().default(0),
+  discountFundedBy: text('discount_funded_by'),
+  /** Set once the part is included in a merchant settlement (prevents double payout). */
+  settlementId: uuid('settlement_id'),
+  deliveredAt: ts('delivered_at'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('sub_orders_order_merchant_uq').on(t.orderId, t.merchantId), index('sub_orders_merchant_idx').on(t.merchantId, t.status)])
 
@@ -246,6 +259,9 @@ export const savedOccasions = pgTable('saved_occasions', {
 
 export const promoCodes = pgTable('promo_codes', {
   code: text('code').primaryKey(),
+  /** Store-funded coupon: applies only to that store's items. Null = platform coupon. */
+  merchantId: text('merchant_id').references(() => merchants.id, { onDelete: 'cascade' }),
+  title: text('title'),
   percent: integer('percent').notNull(),
   maxDiscount: integer('max_discount'),
   minSubtotal: integer('min_subtotal').notNull().default(0),
@@ -370,3 +386,135 @@ export const deliveryZones = pgTable('delivery_zones', {
   active: boolean('active').notNull().default(true),
   sort: integer('sort').notNull().default(0),
 }, (t) => [index('delivery_zones_city_idx').on(t.city)])
+
+export const reviewStatus = pgEnum('review_status', ['published', 'hidden'])
+export const returnStatus = pgEnum('return_status', ['requested', 'approved', 'rejected', 'refunded'])
+export const ticketStatus = pgEnum('ticket_status', ['open', 'pending', 'resolved', 'closed'])
+export const settlementStatus = pgEnum('settlement_status', ['draft', 'approved', 'paid'])
+
+/** Verified-purchase reviews (one per product per order). */
+export const reviews = pgTable('reviews', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  productId: text('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  merchantId: text('merchant_id').notNull(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  rating: integer('rating').notNull(),
+  body: text('body').notNull().default(''),
+  status: reviewStatus('status').notNull().default('published'),
+  merchantReply: text('merchant_reply'),
+  createdAt: created(),
+}, (t) => [uniqueIndex('reviews_order_product_uq').on(t.orderId, t.productId), index('reviews_product_idx').on(t.productId)])
+
+export const returnRequests = pgTable('return_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: text('order_id').notNull().references(() => orders.id, { onDelete: 'cascade' }),
+  subOrderId: integer('sub_order_id').notNull(),
+  merchantId: text('merchant_id').notNull(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  reason: text('reason').notNull(),
+  details: text('details').notNull().default(''),
+  status: returnStatus('status').notNull().default('requested'),
+  amount: integer('amount'),
+  resolutionNote: text('resolution_note'),
+  refundId: uuid('refund_id'),
+  resolvedBy: uuid('resolved_by'),
+  createdAt: created(),
+  resolvedAt: ts('resolved_at'),
+}, (t) => [index('returns_merchant_idx').on(t.merchantId, t.status), uniqueIndex('returns_sub_order_uq').on(t.subOrderId)])
+
+export const supportTickets = pgTable('support_tickets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  number: serial('number'),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  merchantId: text('merchant_id'),
+  orderId: text('order_id'),
+  subject: text('subject').notNull(),
+  status: ticketStatus('status').notNull().default('open'),
+  priority: text('priority').notNull().default('normal'),
+  assignedTo: uuid('assigned_to'),
+  createdAt: created(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+}, (t) => [index('tickets_user_idx').on(t.userId), index('tickets_status_idx').on(t.status)])
+
+export const ticketMessages = pgTable('ticket_messages', {
+  id: serial('id').primaryKey(),
+  ticketId: uuid('ticket_id').notNull().references(() => supportTickets.id, { onDelete: 'cascade' }),
+  authorUserId: uuid('author_user_id').notNull(),
+  authorRole: text('author_role').notNull(),
+  body: text('body').notNull(),
+  /** Internal notes are visible to platform staff only. */
+  internal: boolean('internal').notNull().default(false),
+  createdAt: created(),
+}, (t) => [index('ticket_messages_ticket_idx').on(t.ticketId)])
+
+/** In-app notifications (bell). Email/SMS/WhatsApp providers plug into the same events later. */
+export const notifications = pgTable('notifications', {
+  id: serial('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(),
+  title: jsonb('title').$type<L>().notNull(),
+  body: jsonb('body').$type<L>(),
+  link: text('link'),
+  readAt: ts('read_at'),
+  createdAt: created(),
+}, (t) => [index('notifications_user_idx').on(t.userId, t.createdAt)])
+
+/** Homepage CMS: hero copy, campaign banners and the announcement bar — editable without code. */
+export const cmsBlocks = pgTable('cms_blocks', {
+  id: serial('id').primaryKey(),
+  kind: text('kind').notNull(), // announcement | banner | hero
+  title: jsonb('title').$type<L>().notNull(),
+  subtitle: jsonb('subtitle').$type<L>(),
+  imageUrl: text('image_url'),
+  link: text('link'),
+  sort: integer('sort').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  startsAt: ts('starts_at'),
+  endsAt: ts('ends_at'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+})
+
+/** Platform settings (general, features, AI) as JSON per key. */
+export const platformSettings = pgTable('platform_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+})
+
+/** Merchant payout statements built from delivered, paid order parts. */
+export const settlements = pgTable('settlements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantId: text('merchant_id').notNull().references(() => merchants.id),
+  periodStart: text('period_start').notNull(),
+  periodEnd: text('period_end').notNull(),
+  orderCount: integer('order_count').notNull(),
+  gross: integer('gross').notNull(),
+  deliveryFees: integer('delivery_fees').notNull(),
+  commission: integer('commission').notNull(),
+  refunds: integer('refunds').notNull(),
+  net: integer('net').notNull(),
+  status: settlementStatus('status').notNull().default('draft'),
+  reference: text('reference'),
+  createdBy: uuid('created_by'),
+  createdAt: created(),
+  paidAt: ts('paid_at'),
+}, (t) => [index('settlements_merchant_idx').on(t.merchantId, t.createdAt)])
+
+export const wishlists = pgTable('wishlists', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  occasion: text('occasion'),
+  shareToken: text('share_token').notNull().unique(),
+  isPublic: boolean('is_public').notNull().default(false),
+  createdAt: created(),
+}, (t) => [index('wishlists_user_idx').on(t.userId)])
+
+export const wishlistItems = pgTable('wishlist_items', {
+  wishlistId: uuid('wishlist_id').notNull().references(() => wishlists.id, { onDelete: 'cascade' }),
+  productId: text('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  note: text('note'),
+  addedAt: created(),
+}, (t) => [primaryKey({ columns: [t.wishlistId, t.productId] })])

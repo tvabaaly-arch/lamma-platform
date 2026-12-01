@@ -13,6 +13,7 @@ import { db, schema } from '../db/client'
 import { assetBase } from '../config'
 import { toSar } from '../lib/money'
 import { refreshZones } from './delivery'
+import { refreshSettings } from './settings'
 
 type MerchantRow = typeof schema.merchants.$inferSelect
 type ProductRow = typeof schema.products.$inferSelect
@@ -85,7 +86,7 @@ export const isMerchantActive = (id: string) => merchantState.get(id)?.status ==
 export const isListed = (p: Product) => activeIds.has(p.id) && !p.hidden && isMerchantActive(p.merchant)
 
 export async function refreshCatalog() {
-  await refreshZones()
+  await Promise.all([refreshZones(), refreshSettings()])
   const [mRows, pRows, cRows] = await Promise.all([
     db.select().from(schema.merchants).orderBy(asc(schema.merchants.createdAt)),
     db.select().from(schema.products).orderBy(asc(schema.products.createdAt)),
@@ -94,13 +95,14 @@ export async function refreshCatalog() {
   merchantState.clear()
   mRows.forEach((m) => merchantState.set(m.id, { status: m.status, isPlaceholder: m.isPlaceholder }))
   activeIds.clear()
-  pRows.forEach((p) => { if (p.active) activeIds.add(p.id) })
+  const inactiveCats = new Set(cRows.filter((c) => !c.active).map((c) => c.id))
+  pRows.forEach((p) => { if (p.active && !p.blockedAt && !inactiveCats.has(p.category)) activeIds.add(p.id) })
   const all = pRows.map(rowToProduct)
   MERCHANTS.splice(0, MERCHANTS.length, ...mRows.map(rowToMerchant))
   CATALOG.splice(0, CATALOG.length, ...all)
   PRODUCTS.splice(0, PRODUCTS.length, ...all.filter(isListed))
   if (cRows.length) {
-    CATEGORIES.splice(0, CATEGORIES.length, ...cRows.map((c) => ({
+    CATEGORIES.splice(0, CATEGORIES.length, ...cRows.filter((c) => c.active).map((c) => ({
       id: c.id as CategoryId, name: { ar: c.nameAr, en: c.nameEn }, blurb: { ar: c.blurbAr, en: c.blurbEn }, art: c.art,
     })))
   }

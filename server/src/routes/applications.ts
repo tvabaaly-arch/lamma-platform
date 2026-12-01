@@ -6,6 +6,8 @@ import { type AppEnv, v, requireAuth, userOf, rateLimit } from '../lib/http'
 import { zCategory, zCity, zPhone } from '../lib/schemas'
 import { E } from '../lib/errors'
 import { localPhone } from '../lib/phone'
+import { notifyUsers } from '../services/inbox'
+import { adminsWith } from './engage'
 
 /** Merchants apply to sell on LAMMA; an admin approves (creating the store) or rejects. */
 export const applicationRoutes = new Hono<AppEnv>()
@@ -22,6 +24,7 @@ export const applicationRoutes = new Hono<AppEnv>()
       .where(and(eq(schema.merchantApplications.userId, userId), eq(schema.merchantApplications.status, 'pending')))
     if (pending) throw E.conflict('application_pending', 'لديك طلب قيد المراجعة', 'You already have an application under review')
     const [a] = await db.insert(schema.merchantApplications).values({ ...c.req.valid('json'), userId }).returning()
+    await notifyUsers(await adminsWith(['super', 'ops']), { type: 'admin.application', title: { ar: `طلب انضمام متجر: ${a.storeNameAr}`, en: `Store application: ${a.storeNameEn}` }, link: '/dashboard/admin' })
     return c.json({ application: { ...a, phone: localPhone(a.phone) } }, 201)
   })
   .get('/mine', async (c) => {

@@ -8,6 +8,7 @@ import { toSar } from '../lib/money'
 import { sendEmail } from '../providers/email'
 import * as T from '../emails/templates'
 import { merchantFromCache } from './catalog'
+import { notifyUsers, notifyStore } from './inbox'
 
 const CUSTOMER_STATUSES = new Set(['accepted', 'out', 'delivered', 'rejected'])
 
@@ -30,6 +31,8 @@ export async function onOrderPaid(orderId: string) {
       id: o.id, customerName: u?.name ?? o.senderName, recipientName: o.recipient.name, deliveryDate: o.deliveryDate, deliverySlot: o.deliverySlot,
       lines: items.map(line), totals: { subtotal: toSar(o.subtotal), delivery: toSar(o.deliveryFee), discount: toSar(o.discount), total: toSar(o.total) },
     }))
+    await notifyUsers([o.userId], { type: 'order.paid', title: { ar: `تم تأكيد طلبك ${o.id}`, en: `Order ${o.id} confirmed` }, body: { ar: `إلى ${o.recipient.name}`, en: `To ${o.recipient.name}` }, link: `/order/${o.id}` })
+    for (const s of subs) await notifyStore(s.merchantId, { type: 'store.new_order', title: { ar: `طلب جديد ${o.id}`, en: `New order ${o.id}` }, body: { ar: `للتوصيل ${o.deliveryDate} ${o.deliverySlot}`, en: `For ${o.deliveryDate} ${o.deliverySlot}` }, link: '/dashboard/merchant' })
     const merchants = await db.select().from(schema.merchants).where(inArray(schema.merchants.id, subs.map((s) => s.merchantId)))
     for (const s of subs) {
       const m = merchants.find((x) => x.id === s.merchantId)
@@ -41,7 +44,21 @@ export async function onOrderPaid(orderId: string) {
   } catch (e) { console.error('[notify] order paid', e) }
 }
 
+const STATUS_TEXT: Record<string, { ar: string; en: string }> = {
+  accepted: { ar: 'قبِل المتجر طلبك', en: 'The store accepted your order' }, preparing: { ar: 'طلبك قيد التجهيز', en: 'Your order is being prepared' },
+  out: { ar: 'طلبك في الطريق', en: 'Your order is on its way' }, delivered: { ar: 'تم توصيل طلبك', en: 'Your order was delivered' },
+  rejected: { ar: 'اعتذر المتجر عن جزء من طلبك — تم الاسترداد', en: 'A store declined part of your order — refunded' },
+  exception: { ar: 'تعذّر تسليم طلبك — سيعاد المحاولة', en: 'Delivery failed — another attempt is coming' },
+  cancelled: { ar: 'أُلغي جزء من طلبك', en: 'Part of your order was cancelled' },
+}
+
 export async function onStatusChanged(orderId: string, merchantId: string, status: string) {
+  try {
+    if (STATUS_TEXT[status]) {
+      const [o] = await db.select({ userId: schema.orders.userId }).from(schema.orders).where(eq(schema.orders.id, orderId))
+      if (o) await notifyUsers([o.userId], { type: `order.${status}`, title: STATUS_TEXT[status], body: { ar: orderId, en: orderId }, link: `/order/${orderId}` })
+    }
+  } catch (e) { console.error('[notify] inbox', e) }
   if (!CUSTOMER_STATUSES.has(status)) return
   try {
     const b = await orderBundle(orderId)

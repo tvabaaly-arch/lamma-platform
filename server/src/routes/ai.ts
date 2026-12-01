@@ -9,8 +9,17 @@ import { parseBrief, generateBundles, alternativesFor, addSuggestions, suggestMe
 import { unitPrice, type Brief } from '../../../src/lib/model'
 import { type AppEnv, v, rateLimit } from '../lib/http'
 import { zBrief, zOccasion } from '../lib/schemas'
-import { E } from '../lib/errors'
+import { ApiError, E } from '../lib/errors'
 import { productFromCache, publicProduct } from '../services/catalog'
+import { settings } from '../services/settings'
+import { createMiddleware } from 'hono/factory'
+
+/** AI features can be switched off by the platform owner (Settings → AI). */
+const aiEnabled = createMiddleware(async (c, next) => {
+  const a = settings().ai
+  if (!a.giftFinderEnabled && !a.celebrationBuilderEnabled) throw new ApiError(403, 'feature_disabled', 'اقتراحات الهدايا متوقفة مؤقتاً', 'Gift suggestions are currently switched off')
+  await next()
+})
 
 const ENGINE = 'rules-v1'
 const NO_OV = {}
@@ -27,13 +36,16 @@ function enrichBundle(b: ReturnType<typeof generateBundles>['bundles'][number]) 
 
 export const aiRoutes = new Hono<AppEnv>()
   .use(rateLimit('ai', 120, 60e3))
+  .use(aiEnabled)
   .post('/parse', v('json', z.object({ text: z.string().trim().min(1).max(1000) })), (c) => {
     return c.json({ engine: ENGINE, brief: parseBrief(c.req.valid('json').text) })
   })
   .post('/bundles', v('json', z.object({ brief: zBrief })), (c) => {
     const brief = c.req.valid('json').brief as Brief
     const { bundles, poolNotes } = generateBundles(brief, NO_OV)
-    return c.json({ engine: ENGINE, brief, poolNotes, bundles: bundles.map(enrichBundle) })
+    const max = settings().ai.maxBudget
+    if (brief.budget > max) throw E.badRequest('budget_too_high', `الحد الأعلى للميزانية ${max} ر.س`, `Maximum budget is SAR ${max}`)
+    return c.json({ engine: ENGINE, simulated: true, engineLabel: settings().ai.engineLabel, brief, poolNotes, bundles: bundles.map(enrichBundle) })
   })
   .post('/alternatives', v('json', z.object({ productId: z.string(), brief: zBrief, exclude: z.array(z.string()).max(50).default([]) })), (c) => {
     const { productId, brief, exclude } = c.req.valid('json')

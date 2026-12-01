@@ -19,6 +19,8 @@ import { adminRoutes } from './routes/admin'
 import { applicationRoutes } from './routes/applications'
 import { uploadRoutes } from './routes/uploads'
 import { webhookRoutes, sandboxRoutes } from './routes/payments'
+import { engageRoutes } from './routes/engage'
+import { adminOpsRoutes } from './routes/admin-ops'
 import { payments } from './providers/payments'
 import { sms } from './providers/sms'
 
@@ -52,6 +54,8 @@ export function createApp() {
     .route('/ai', aiRoutes)
     .route('/merchant', merchantRoutes)
     .route('/admin', adminRoutes)
+    .route('/admin', adminOpsRoutes)
+    .route('/', engageRoutes)
     .route('/merchant-applications', applicationRoutes)
     .route('/uploads', uploadRoutes)
     .route('/webhooks', webhookRoutes)

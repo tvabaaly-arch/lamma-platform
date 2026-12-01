@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull } from 'drizzle-orm'
 import { db, schema } from '../db/client'
 import { config } from '../config'
-import { E } from '../lib/errors'
+import { ApiError, E } from '../lib/errors'
 import { hmac, randomDigits, randomToken, safeEqual, sha256 } from '../lib/crypto'
 import { signAccessToken } from '../lib/jwt'
 import { localPhone } from '../lib/phone'
@@ -9,6 +9,7 @@ import { hit } from '../lib/rate-limit'
 import { sms } from '../providers/sms'
 
 const OTP_TTL_MS = 5 * 60e3
+const suspended = () => new ApiError(403, 'account_suspended', 'تم إيقاف هذا الحساب، تواصل مع الدعم', 'This account is suspended — contact support')
 const OTP_MAX_ATTEMPTS = 5
 
 type UserRow = typeof schema.users.$inferSelect
@@ -39,6 +40,7 @@ export async function verifyOtp(phone: string, code: string, profile: { name?: s
   await db.update(schema.otpCodes).set({ consumedAt: new Date() }).where(eq(schema.otpCodes.id, otp.id))
 
   let [user] = await db.select().from(schema.users).where(eq(schema.users.phone, phone))
+  if (user?.blockedAt) throw suspended()
   const isNew = !user
   if (!user) [user] = await db.insert(schema.users).values({ phone, name: profile.name?.trim() || null }).returning()
   else if (!user.name && profile.name) [user] = await db.update(schema.users).set({ name: profile.name.trim() }).where(eq(schema.users.id, user.id)).returning()
@@ -69,6 +71,7 @@ export async function refresh(token: string, userAgent?: string) {
   if (!revoked.length) throw E.unauthorized()
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, row.userId))
   if (!user) throw E.unauthorized()
+  if (user.blockedAt) throw suspended()
   return issueTokens(user, userAgent)
 }
 

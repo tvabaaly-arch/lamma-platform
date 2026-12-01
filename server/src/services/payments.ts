@@ -107,8 +107,8 @@ async function applyEvent(e: WebhookEvent) {
 /* ---------------------------------------------------------------- refunds */
 
 /** What a store's part is worth to the customer: its items + delivery, minus its share of the order discount. */
-export function subOrderValue(o: Pick<OrderRow, 'subtotal' | 'discount'>, s: { subtotal: number; deliveryFee: number }) {
-  const discountShare = o.subtotal ? Math.round((o.discount * s.subtotal) / o.subtotal) : 0
+export function subOrderValue(o: Pick<OrderRow, 'subtotal' | 'discount'>, s: { subtotal: number; deliveryFee: number; discount?: number; discountFundedBy?: string | null }) {
+  const discountShare = s.discountFundedBy ? (s.discount ?? 0) : o.subtotal ? Math.round((o.discount * s.subtotal) / o.subtotal) : 0
   return s.subtotal + s.deliveryFee - discountShare
 }
 

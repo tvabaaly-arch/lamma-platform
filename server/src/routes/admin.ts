@@ -17,6 +17,7 @@ import { refundOrder, paymentsFor } from '../services/payments'
 import { allZones, upsertZone, getZone } from '../services/delivery'
 import { zCity } from '../lib/schemas'
 import { onMerchantApproved } from '../services/notify'
+import { notifyUsers } from '../services/inbox'
 
 async function catalogChanged() {
   await refreshCatalog()
@@ -108,6 +109,7 @@ export const adminRoutes = new Hono<AppEnv>()
     await audit(c, { action: 'application.approve', entityType: 'merchant_application', entityId: id, merchantId: result.mid, after: { merchantId: result.mid, commission } })
     await catalogChanged()
     onMerchantApproved({ email: result.a.email, storeNameAr: result.a.storeNameAr, contactName: result.a.contactName }) // after commit
+    await notifyUsers([result.a.userId], { type: 'store.approved', title: { ar: `تم اعتماد متجرك ${result.a.storeNameAr}`, en: `Your store ${result.a.storeNameEn} is approved` }, body: { ar: 'سجّل الدخول من جديد لفتح لوحة التاجر', en: 'Sign in again to open the merchant hub' }, link: '/dashboard/merchant' })
     return c.json({ merchant: (await merchantAdminView([result.mid]))[0] })
   })
   .post('/applications/:id/reject', requireAdmin('applications.review'), v('json', z.object({ note: z.string().trim().min(2).max(500) })), async (c) => {
@@ -182,7 +184,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const { role, q, limit } = c.req.valid('query')
     const where = [role ? eq(schema.users.role, role) : undefined, q ? or(ilike(schema.users.name, `%${q}%`), ilike(schema.users.phone, `%${q.replace(/^0/, '')}%`)) : undefined].filter(Boolean)
     const rows = await db.select().from(schema.users).where(where.length ? and(...where) : undefined).orderBy(desc(schema.users.createdAt)).limit(limit)
-    return c.json({ items: rows.map((u) => ({ ...publicUser(u), isDemo: u.isDemo, createdAt: u.createdAt.getTime(), lastLoginAt: u.lastLoginAt?.getTime() ?? null })) })
+    return c.json({ items: rows.map((u) => ({ ...publicUser(u), adminRole: u.adminRole, blocked: !!u.blockedAt, isDemo: u.isDemo, createdAt: u.createdAt.getTime(), lastLoginAt: u.lastLoginAt?.getTime() ?? null })) })
   })
   .patch('/users/:id', requireAdmin('users.manage'), v('json', z.object({ role: z.enum(['customer', 'merchant', 'admin']), merchantId: z.string().nullable().optional(), adminRole: z.enum(['super', 'ops', 'finance', 'catalog', 'support']).optional() })), async (c) => {
     const { role, merchantId, adminRole } = c.req.valid('json')

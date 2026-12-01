@@ -15,6 +15,9 @@ import { publish } from '../lib/events'
 import { refreshCatalog, rowToMerchant, rowToProduct, publicProduct } from '../services/catalog'
 import * as orders from '../services/orders'
 import { recordMovement, movementsFor } from '../services/inventory'
+import { resolveReturn } from '../services/returns'
+import { preview, settlementView } from '../services/settlements'
+import { toSar } from '../lib/money'
 import { salesStats } from '../services/stats'
 import { sse } from './orders'
 
@@ -260,3 +263,60 @@ export const merchantRoutes = new Hono<AppEnv>()
     })
     return c.json({ ok: true })
   })
+
+  /* ---- returns ---- */
+  .get('/returns', can('orders.read'), v('query', z.object({ status: z.enum(['requested', 'approved', 'rejected', 'refunded']).optional() })), async (c) => {
+    const { status } = c.req.valid('query')
+    const rows = await db.select().from(schema.returnRequests).where(and(eq(schema.returnRequests.merchantId, mid(c)), status ? eq(schema.returnRequests.status, status) : undefined)).orderBy(desc(schema.returnRequests.createdAt))
+    return c.json({ items: rows.map((r) => ({ ...r, amount: toSar(r.amount ?? 0), createdAt: r.createdAt.getTime(), resolvedAt: r.resolvedAt?.getTime() ?? null })) })
+  })
+  .post('/returns/:id/resolve', can('returns.manage'), v('json', z.object({ decision: z.enum(['approve', 'reject']), note: z.string().trim().max(300).optional(), amount: z.number().positive().optional() })), async (c) => {
+    const id = c.req.param('id')
+    if (!z.string().uuid().safeParse(id).success) throw E.notFound('return')
+    const b = c.req.valid('json')
+    const status = await resolveReturn(id, userOf(c).sub, { ...b, amount: b.amount !== undefined ? toHalalas(b.amount) : undefined }, mid(c))
+    await audit(c, { action: 'return.resolve', entityType: 'return', entityId: id, after: { ...b, status } })
+    return c.json({ status })
+  })
+
+  /* ---- reviews ---- */
+  .get('/reviews', can('products.read'), async (c) => {
+    const rows = await db.select().from(schema.reviews).where(eq(schema.reviews.merchantId, mid(c))).orderBy(desc(schema.reviews.createdAt)).limit(200)
+    return c.json({ items: rows.map((r) => ({ ...r, createdAt: r.createdAt.getTime() })) })
+  })
+  .post('/reviews/:id/reply', can('reviews.reply'), v('json', z.object({ reply: z.string().trim().min(2).max(600) })), async (c) => {
+    const id = c.req.param('id')
+    if (!z.string().uuid().safeParse(id).success) throw E.notFound('review')
+    const [r] = await db.update(schema.reviews).set({ merchantReply: c.req.valid('json').reply }).where(and(eq(schema.reviews.id, id), eq(schema.reviews.merchantId, mid(c)))).returning()
+    if (!r) throw E.notFound('review')
+    await audit(c, { action: 'review.reply', entityType: 'review', entityId: id })
+    return c.json({ review: r })
+  })
+
+  /* ---- store coupons (funded by the store, apply to its items only) ---- */
+  .get('/promos', can('promos.manage'), async (c) => {
+    const rows = await db.select().from(schema.promoCodes).where(eq(schema.promoCodes.merchantId, mid(c))).orderBy(desc(schema.promoCodes.createdAt))
+    return c.json({ items: rows.map((p) => ({ ...p, maxDiscount: p.maxDiscount == null ? null : toSar(p.maxDiscount), minSubtotal: toSar(p.minSubtotal), expiresAt: p.expiresAt?.getTime() ?? null })) })
+  })
+  .put('/promos/:code', can('promos.manage'), v('json', z.object({
+    title: z.string().trim().max(80).optional(), percent: z.number().int().min(1).max(70), maxDiscount: z.number().positive().nullable().default(null),
+    minSubtotal: z.number().min(0).default(0), usageLimit: z.number().int().positive().nullable().default(null), active: z.boolean().default(true), expiresAt: z.string().datetime().nullable().default(null),
+  })), async (c) => {
+    const code = c.req.param('code').trim().toUpperCase()
+    if (!/^[A-Z0-9_-]{3,30}$/.test(code)) throw E.badRequest('invalid_code', 'كود غير صالح', 'Codes use A–Z, 0–9, _ or - (3–30 chars)')
+    const [existing] = await db.select().from(schema.promoCodes).where(eq(schema.promoCodes.code, code))
+    if (existing && existing.merchantId !== mid(c)) throw E.conflict('code_taken', 'هذا الكود مستخدم', 'This code is already in use')
+    const b = c.req.valid('json')
+    const vals = { merchantId: mid(c), title: b.title ?? null, percent: b.percent, maxDiscount: b.maxDiscount == null ? null : toHalalas(b.maxDiscount), minSubtotal: toHalalas(b.minSubtotal), usageLimit: b.usageLimit, active: b.active, expiresAt: b.expiresAt ? new Date(b.expiresAt) : null }
+    const [p] = await db.insert(schema.promoCodes).values({ code, ...vals }).onConflictDoUpdate({ target: schema.promoCodes.code, set: vals }).returning()
+    await audit(c, { action: 'store_promo.upsert', entityType: 'promo_code', entityId: code, after: b })
+    return c.json({ promo: { ...p, minSubtotal: toSar(p.minSubtotal) } })
+  })
+
+  /* ---- finance: balance & settlements ---- */
+  .get('/finance', can('finance.read'), async (c) => {
+    const today = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10)
+    const [pending, rows] = await Promise.all([preview(mid(c), today), db.select().from(schema.settlements).where(eq(schema.settlements.merchantId, mid(c))).orderBy(desc(schema.settlements.createdAt))])
+    return c.json({ pending, settlements: rows.map(settlementView) })
+  })
+

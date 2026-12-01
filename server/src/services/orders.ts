@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, sql as dsql, desc } from 'drizzle-orm'
 import { db, schema, type Tx } from '../db/client'
-import { E } from '../lib/errors'
+import { ApiError, E } from '../lib/errors'
 import { toHalalas, toSar } from '../lib/money'
 import { randomToken } from '../lib/crypto'
 import { localPhone } from '../lib/phone'
@@ -33,7 +33,7 @@ export type Quote = {
   merchants: string[]
   subtotal: number; delivery: number; discount: number; total: number
   maxLeadHours: number
-  promo: { code: string; percent: number } | null
+  promo: { code: string; percent: number; merchantId?: string | null } | null
   problems: QuoteProblem[]
   deliveryFeePerStore: number
   zone: { code: string; name: { ar: string; en: string } } | null
@@ -113,12 +113,16 @@ export async function quote(
   if (opts.promoCode) {
     const code = opts.promoCode.trim().toUpperCase()
     const [row] = await tx.select().from(schema.promoCodes).where(eq(schema.promoCodes.code, code))
-    const prob = promoProblem(row, subtotalH)
+    // Store coupons only discount that store's items.
+    const base = row?.merchantId ? lines.filter((l) => l.merchantId === row.merchantId).reduce((a, l) => a + toHalalas(l.lineTotal), 0) : subtotalH
+    const prob = row?.merchantId && base === 0 && lines.length
+      ? P('promo_not_applicable', 'هذا الكود خاص بمتجر آخر', 'This code only applies to another store’s items')
+      : promoProblem(row, base)
     if (prob) problems.push(prob)
     else {
-      discountH = Math.round((subtotalH * row.percent) / 100)
+      discountH = Math.round((base * row.percent) / 100)
       if (row.maxDiscount != null) discountH = Math.min(discountH, row.maxDiscount)
-      promo = { code, percent: row.percent }
+      promo = { code, percent: row.percent, merchantId: row.merchantId ?? null }
     }
   }
   const maxLeadHours = Math.max(terms.minLeadHours, ...lines.map((l) => l.leadHours))
@@ -168,6 +172,8 @@ export async function paymentActionFor(o: typeof schema.orders.$inferSelect, ret
 }
 
 export async function createOrder(userId: string, input: CreateOrderInput, opts: { idempotencyKey?: string; returnUrl?: string | null } = {}) {
+  const [buyer] = await db.select({ blockedAt: schema.users.blockedAt }).from(schema.users).where(eq(schema.users.id, userId))
+  if (buyer?.blockedAt) throw new ApiError(403, 'account_suspended', 'تم إيقاف هذا الحساب، تواصل مع الدعم', 'This account is suspended — contact support')
   if (opts.idempotencyKey) {
     const prev = await existingByKey(userId, opts.idempotencyKey)
     if (prev) return { orderId: prev.id, replayed: true, payment: await paymentActionFor(prev, opts.returnUrl) }
@@ -212,10 +218,17 @@ export async function createOrder(userId: string, input: CreateOrderInput, opts:
     })))
     for (const m of reserved) await recordMovement(tx, { ...m, reason: 'order_reserve', orderId: id, actorUserId: userId })
     const fee = toHalalas(q.deliveryFeePerStore)
+    const discountH = toHalalas(q.discount)
+    const subtotalAll = toHalalas(q.subtotal)
     await tx.insert(schema.subOrders).values(q.merchants.map((m) => {
       const sub = q.lines.filter((l) => l.merchantId === m).reduce((a, l) => a + toHalalas(l.lineTotal), 0)
       const rate = merchantFromCache(m)!.commission
-      return { orderId: id, merchantId: m, status: 'placed' as const, subtotal: sub, deliveryFee: fee, commissionRate: rate, commission: Math.round(sub * rate), zoneCode: q.zone?.code ?? null, updatedAt: now }
+      // Discount share: a store coupon belongs entirely to that store; a platform coupon is split by value.
+      const share = !discountH ? 0 : q.promo?.merchantId ? (q.promo.merchantId === m ? discountH : 0) : Math.round((discountH * sub) / (subtotalAll || 1))
+      return {
+        orderId: id, merchantId: m, status: 'placed' as const, subtotal: sub, deliveryFee: fee, commissionRate: rate, commission: Math.round(sub * rate),
+        zoneCode: q.zone?.code ?? null, discount: share, discountFundedBy: share ? (q.promo?.merchantId ? 'merchant' : 'platform') : null, updatedAt: now,
+      }
     }))
     await tx.insert(schema.orderEvents).values({ orderId: id, status: 'created', actorUserId: userId, at: now })
     return { id, total: q.total }
@@ -294,6 +307,7 @@ export async function setSubStatus(orderId: string, merchantId: string, to: SubS
       status: target, updatedAt: now,
       ...(target === 'out' ? { deliveryAttempts: s.deliveryAttempts + 1 } : {}),
       ...(target === 'exception' ? { exceptionReason: opts.note!.slice(0, 300) } : {}),
+      ...(target === 'delivered' ? { deliveredAt: now } : {}),
     }).where(eq(schema.subOrders.id, s.id))
     await tx.insert(schema.orderEvents).values({ orderId, merchantId, status: target, actorUserId, note: opts.note ?? null, at: now })
     if (target === 'rejected' || target === 'cancelled') {

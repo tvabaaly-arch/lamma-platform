@@ -29,6 +29,20 @@
       "when": 1796072959747,
       "tag": "0003_inventory_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796112839568,
+      "tag": "0004_marketplace_core",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796112899730,
+      "tag": "0005_suborder_discount",
+      "breakpoints": true
     }
   ]
 }
