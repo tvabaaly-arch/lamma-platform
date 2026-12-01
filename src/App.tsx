@@ -1,3 +1,5 @@
+import Sell from './pages/Sell'
+import SharedWishlist from './pages/SharedWishlist'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -96,6 +98,8 @@ function Shell() {
             <Route path="/favorites" element={<Favorites />} />
             <Route path="/dashboard/merchant" element={<MerchantDash />} />
             <Route path="/dashboard/admin" element={<AdminDash />} />
+            <Route path="/sell" element={<Sell />} />
+            <Route path="/wishlist/:token" element={<SharedWishlist />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </motion.main>

@@ -14,6 +14,7 @@ import { Button, cx, Empty, PatternBg } from '../components/ui'
 import { api, apiMode, paymentReturnUrl, ApiError } from '../lib/api'
 import { refreshData } from '../lib/sync'
 import { useLiveOrder } from '../lib/sync'
+import { Modal, Btn, Field, inputCls, useAction, send } from '../components/console'
 
 export const STATUS_LABEL: Record<SubStatus, { ar: string; en: string; d: { ar: string; en: string } }> = {
   rejected: { ar: 'اعتذر المتجر', en: 'Declined by store', d: { ar: 'سيُعاد مبلغ هذا الجزء', en: 'This part will be refunded' } },
@@ -60,6 +61,44 @@ function PaymentNotice({ order }: { order: Order }) {
   if (refunded > 0)
     return <p className="mt-4 rounded-[20px] bg-green/5 px-4 py-3 text-sm text-green">{tx(`تم استرداد ${money(refunded)} إلى وسيلة الدفع`, `${money(refunded)} refunded to your payment method`)}</p>
   return null
+}
+
+/** Delivered store parts (live API, order owner): rate the products or ask for a return. */
+function DeliveredActions({ order, merchantId }: { order: Order; merchantId: string }) {
+  const { tx, l } = useI18n()
+  const { run, busy } = useAction()
+  const [mode, setMode] = useState<'review' | 'return' | null>(null)
+  const [rating, setRating] = useState<Record<string, number>>({})
+  const [text, setText] = useState<Record<string, string>>({})
+  const [reason, setReason] = useState('')
+  const [details, setDetails] = useState('')
+  const lines = order.lines.filter((ln) => ln.merchant === merchantId)
+  return (
+    <>
+      <div className="flex gap-2">
+        <button onClick={() => setMode('review')} className="text-[12px] text-green underline underline-offset-2">{tx('قيّم المنتجات', 'Rate products')}</button>
+        <button onClick={() => setMode('return')} className="text-[12px] text-cocoa underline underline-offset-2">{tx('طلب إرجاع', 'Request a return')}</button>
+      </div>
+      <Modal open={mode === 'review'} title={tx('قيّم مشترياتك', 'Rate your purchase')} onClose={() => setMode(null)}>
+        <ul className="space-y-4">{lines.map((ln) => (
+          <li key={ln.key} className="rounded-2xl bg-white p-3">
+            <div className="font-medium text-green">{l((ln as typeof ln & { name?: { ar: string; en: string } }).name ?? productById(ln.productId)?.name ?? { ar: '', en: '' })}</div>
+            <div className="my-2 flex gap-1" role="radiogroup" aria-label={tx('التقييم', 'Rating')}>{[1, 2, 3, 4, 5].map((n) => <button key={n} role="radio" aria-checked={rating[ln.productId] === n} onClick={() => setRating({ ...rating, [ln.productId]: n })} className={`text-2xl ${n <= (rating[ln.productId] ?? 0) ? 'text-gold' : 'text-ink/15'}`}>★</button>)}</div>
+            <textarea className={`${inputCls} h-16 py-2`} placeholder={tx('رأيك (اختياري)', 'Your thoughts (optional)')} value={text[ln.productId] ?? ''} onChange={(e) => setText({ ...text, [ln.productId]: e.target.value })} />
+            <div className="mt-2"><Btn small disabled={busy || !rating[ln.productId]} onClick={() => run(() => send('POST', `/orders/${order.id}/reviews`, { productId: ln.productId, rating: rating[ln.productId], body: text[ln.productId] ?? '' }), tx('شكراً! نُشر تقييمك', 'Thanks! Your review is live'))}>{tx('نشر التقييم', 'Post review')}</Btn></div>
+          </li>))}</ul>
+      </Modal>
+      <Modal open={mode === 'return'} title={tx('طلب إرجاع', 'Request a return')} onClose={() => setMode(null)}>
+        <div className="space-y-3">
+          <p className="text-sm text-ink/60">{tx('يراجع المتجر طلبك، وعند القبول يُسترد المبلغ إلى وسيلة الدفع.', 'The store reviews your request; if accepted, you are refunded to your payment method.')}</p>
+          <Field label={tx('السبب', 'Reason')}><select className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)}>
+            <option value="">—</option>{[tx('وصل تالفاً', 'Arrived damaged'), tx('منتج مختلف عن الطلب', 'Wrong item'), tx('جودة غير مطابقة', 'Quality not as described'), tx('سبب آخر', 'Other')].map((r) => <option key={r} value={r}>{r}</option>)}</select></Field>
+          <Field label={tx('التفاصيل', 'Details')}><textarea className={`${inputCls} h-20 py-2`} value={details} onChange={(e) => setDetails(e.target.value)} /></Field>
+          <Btn disabled={busy || !reason} onClick={() => run(() => send('POST', `/orders/${order.id}/returns`, { merchantId, reason, details }), tx('وصل طلب الإرجاع للمتجر', 'Return request sent to the store')).then((ok) => ok && setMode(null))}>{tx('إرسال الطلب', 'Send request')}</Btn>
+        </div>
+      </Modal>
+    </>
+  )
 }
 
 function Route({ idx }: { idx: number }) {
@@ -154,6 +193,7 @@ export function OrderPage() {
                   <div className="flex items-center gap-2"><I.store size={18} className="text-gold-700" /><span className="font-medium text-green">{l(merchantById(mid).name)}</span></div>
                   <div className="flex items-center gap-3">
                     <span className="rounded-full bg-white px-3 py-1 text-[13px] text-green">{l(STATUS_LABEL[s.status])}</span>
+                    {apiMode && s.status === 'delivered' && order.publicToken && <DeliveredActions order={order} merchantId={mid} />}
                     {s.delivery?.trackingUrl && <a href={s.delivery.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-[12px] text-cocoa underline underline-offset-2">{tx(`تتبع الشحنة${s.delivery.courierName ? ` · ${s.delivery.courierName}` : ''}`, `Track shipment${s.delivery.courierName ? ` · ${s.delivery.courierName}` : ''}`)}</a>}
                     {(!apiMode || role === 'admin') && <button onClick={() => { setMerchant(mid); nav('/dashboard/merchant') }} className="text-[12px] text-cocoa underline-offset-2 hover:underline">{tx('افتح لوحة التاجر', 'Open merchant hub')}</button>}
                   </div>

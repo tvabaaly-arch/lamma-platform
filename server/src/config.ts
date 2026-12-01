@@ -29,6 +29,8 @@ const schema = z.object({
   PAYMENT_PROVIDER: z.enum(['demo', 'sandbox']).default('demo'),
   SANDBOX_WEBHOOK_SECRET: z.string().min(16).default('lamma-sandbox-webhook-secret-dev'),
   UNPAID_ORDER_TTL_MIN: z.coerce.number().int().positive().default(30),
+  /** Minimum seconds between sign-in codes for one phone (production: at least 30). */
+  OTP_RESEND_SECONDS: z.coerce.number().int().min(1).default(30),
 })
 
 export type Config = z.infer<typeof schema>
@@ -43,6 +45,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (c.NODE_ENV === 'production') {
     if (c.JWT_SECRET === DEV_SECRET) throw new Error('JWT_SECRET must be set in production')
     if (c.OTP_DEV_CODE) throw new Error('OTP_DEV_CODE must not be set in production')
+    if (c.OTP_RESEND_SECONDS < 30) throw new Error('OTP_RESEND_SECONDS must be at least 30 in production')
     if (c.PAYMENT_PROVIDER === 'demo') throw new Error('The demo payment provider is not allowed in production (use sandbox for staging, or a real provider)')
   }
   return c

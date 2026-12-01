@@ -122,6 +122,17 @@ scripts/
 - **Logo assets:** in `src/assets/brand/` and `public/brand/`.
 - **Rules:** see [docs/brand/BRAND.md](docs/brand/BRAND.md).
 
+## Dashboards (live API, local)
+
+Start the API (`cd server && npm run dev`), then the web app connected to it (`npm run dev:api`).
+
+| Dashboard | Local link | Demo sign-in (code 1234) |
+| --- | --- | --- |
+| Owner console (super admin) | http://localhost:5173/#/dashboard/admin | 0500000001 |
+| Merchant hub | http://localhost:5173/#/dashboard/merchant | 0500000106 (Al Reem Florals owner) · 0500000201 (fulfilment staff) |
+| Customer account | http://localhost:5173/#/account | 0550000101 (نورة القحطاني) |
+| Apply to sell | http://localhost:5173/#/sell | any new number |
+
 ## Project documents
 
 | Document | Purpose |

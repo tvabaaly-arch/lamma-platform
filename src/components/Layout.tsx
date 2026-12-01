@@ -5,6 +5,7 @@ import { CATEGORIES, CITIES, MERCHANTS, PRODUCTS, OCCASIONS, merchantById, produ
 import { useI18n } from '../lib/i18n'
 import { useStore, cartTotals, unitPrice, basePrice } from '../lib/store'
 import { apiMode } from '../lib/api'
+import { NotificationBell } from './LiveExtras'
 import { Logo, LogoMark } from './Logo'
 import { I } from './Icons'
 import { ProductArt } from './ProductArt'
@@ -104,6 +105,7 @@ export function Header({ onSearch }: { onSearch: () => void }) {
             <I.globe size={17} /><span className={isAr ? 'font-sans' : 'font-sans'}>{lang === 'ar' ? 'EN' : 'ع'}</span>
           </button>
           <button onClick={onSearch} className="grid h-10 w-10 place-items-center rounded-full text-green hover:bg-green/5" aria-label={tx('بحث', 'Search')}><I.search /></button>
+          <NotificationBell />
           <Link to="/favorites" className="relative hidden h-10 w-10 place-items-center rounded-full text-green hover:bg-green/5 sm:grid" aria-label={tx('المفضلة', 'Favourites')}>
             <I.heart />{favorites.length > 0 && <span className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-blush" />}
           </Link>
@@ -406,6 +408,7 @@ export function Footer() {
           <div>
             <h3 className="eyebrow mb-4 text-gold">{tx('للشركاء', 'Partners')}</h3>
             <ul className="space-y-2.5 text-sm">
+              {apiMode && <li><Link className="hover:text-cream-50" to="/sell">{tx('بِع على لمّة', 'Sell on LAMMA')}</Link></li>}
               <li><Link className="hover:text-cream-50" to="/dashboard/merchant">{tx('لوحة التاجر', 'Merchant hub')}</Link></li>
               <li><Link className="hover:text-cream-50" to="/dashboard/admin">{tx('لوحة الإدارة', 'Admin console')}</Link></li>
             </ul>

@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Profile, Addresses, Wishlists, MyReturns, Notifications } from './account/AccountPanels'
+import { SupportTickets } from '../components/SupportTickets'
 import { OCCASIONS, PRODUCTS, productById, type OccasionId } from '../data/catalog'
 import { useI18n } from '../lib/i18n'
 import { useStore, orderStatus } from '../lib/store'
@@ -97,7 +99,9 @@ export function Login({ title }: { title?: string } = {}) {
 export function Account() {
   const { tx, l, money, date, lang } = useI18n()
   const { user, logout, orders, setLang, favorites } = useStore()
-  const [tab, setTab] = useState<'orders' | 'dates' | 'settings'>('orders')
+  const [params] = useSearchParams()
+  const [tab, setTab] = useState<string>(params.get('tab') ?? 'orders')
+  useEffect(() => { const t = params.get('tab'); if (t) setTab(t) }, [params])
   const [dates, setDates] = useState<{ name: string; occ: OccasionId; date: string }[]>(apiMode ? [] : [
     { name: tx('الوالدة', 'Mum'), occ: 'birthday', date: '2026-11-03' },
     { name: tx('ذكرى زواجنا', 'Our anniversary'), occ: 'anniversary', date: '2027-01-14' },
@@ -132,9 +136,11 @@ export function Account() {
           </div>
         </div>
       </div>
-      <div className="mt-8 flex gap-6 border-b border-green/10" role="tablist">
-        {([['orders', tx('طلباتي', 'My orders')], ['dates', tx('مناسباتي', 'My occasions')], ['settings', tx('الإعدادات', 'Settings')]] as const).map(([k, v]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('relative pb-3', tab === k ? 'text-green' : 'text-ink/50')}>{v}{tab === k && <motion.span layoutId="acct" className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}</button>
+      <div className="no-scrollbar mt-8 flex gap-6 overflow-x-auto border-b border-green/10" role="tablist">
+        {([['orders', tx('طلباتي', 'My orders')], ['dates', tx('مناسباتي', 'My occasions')],
+          ...(apiMode ? [['wishlists', tx('قوائم الأمنيات', 'Wishlists')], ['returns', tx('الإرجاع', 'Returns')], ['notifications', tx('الإشعارات', 'Notifications')], ['support', tx('الدعم', 'Support')], ['addresses', tx('العناوين', 'Addresses')], ['profile', tx('بياناتي', 'My details')]] : []),
+          ['settings', tx('الإعدادات', 'Settings')]] as [string, string][]).map(([k, v]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cx('relative shrink-0 whitespace-nowrap pb-3', tab === k ? 'text-green' : 'text-ink/50')}>{v}{tab === k && <motion.span layoutId="acct" className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}</button>
         ))}
       </div>
       <div className="py-8">
@@ -184,6 +190,12 @@ export function Account() {
             </form>
           </div>
         )}
+        {apiMode && tab === 'profile' && <Profile />}
+        {apiMode && tab === 'addresses' && <Addresses />}
+        {apiMode && tab === 'wishlists' && <Wishlists />}
+        {apiMode && tab === 'returns' && <MyReturns />}
+        {apiMode && tab === 'notifications' && <Notifications />}
+        {apiMode && tab === 'support' && <SupportTickets orderIds={orders.map((o) => o.id)} />}
         {tab === 'settings' && (
           <div className="max-w-md space-y-4">
             <div className="flex items-center justify-between rounded-3xl bg-white p-4 shadow-soft"><span className="text-green">{tx('اللغة', 'Language')}</span><div className="flex gap-1 rounded-full bg-cream p-1">{(['ar', 'en'] as const).map((x) => <button key={x} onClick={() => setLang(x)} className={cx('rounded-full px-4 py-1.5 text-sm', lang === x ? 'bg-green text-cream-50' : 'text-green')}>{x === 'ar' ? 'العربية' : 'English'}</button>)}</div></div>

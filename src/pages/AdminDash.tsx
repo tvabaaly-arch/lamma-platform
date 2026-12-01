@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { CATEGORIES, CITIES, MERCHANTS, MERCHANT_ARCHIVE, PRODUCTS, productById } from '../data/catalog'
 import { apiMode } from '../lib/api'
 import { Login } from './Account'
+import AdminConsole from './admin/AdminConsole'
 import { useI18n } from '../lib/i18n'
 import { useStore, orderStatus } from '../lib/store'
 import { MerchantMonogram } from '../components/Layout'
@@ -18,7 +19,8 @@ export default function AdminDash() {
   const { tx } = useI18n()
   if (apiMode && user?.role !== 'admin')
     return <Login title={user ? tx('هذا الحساب ليس حساب إدارة', 'This account is not an admin') : tx('دخول الإدارة', 'Admin sign-in')} />
-  return <Console />
+  // Live API: the full owner console. Offline demo: the illustrative dashboard.
+  return apiMode ? <AdminConsole /> : <Console />
 }
 
 function Console() {

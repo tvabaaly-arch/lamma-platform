@@ -452,7 +452,7 @@ export function serializeOrder(o: OrderRow, items: ItemRow[], subs: SubRow[], ev
     surprise: o.surprise,
     payment: o.paymentMethod,
     totals: hidePrices ? null : view === 'merchant'
-      ? (() => { const s = subs.find((x) => x.merchantId === merchantId)!; return { subtotal: toSar(s.subtotal), delivery: toSar(s.deliveryFee), discount: 0, total: toSar(s.subtotal + s.deliveryFee), commission: toSar(s.commission), payout: toSar(s.subtotal + s.deliveryFee - s.commission) } })()
+      ? (() => { const s = subs.find((x) => x.merchantId === merchantId); if (!s) return null; return { subtotal: toSar(s.subtotal), delivery: toSar(s.deliveryFee), discount: 0, total: toSar(s.subtotal + s.deliveryFee), commission: toSar(s.commission), payout: toSar(s.subtotal + s.deliveryFee - s.commission) } })()
       : { subtotal: toSar(o.subtotal), delivery: toSar(o.deliveryFee), discount: toSar(o.discount), total: toSar(o.total) },
     sub,
     ...(o.occasion ? { occasion: o.occasion } : {}),

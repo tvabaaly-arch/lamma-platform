@@ -56,6 +56,17 @@ Status legend: ✅ done and tested · 🟡 in progress or partial · ⬜ not sta
 | VAT and e-invoicing | ⛔ | Needs tax advice (see `COMPLIANCE.md`) |
 | Settlements and payouts ledger | ⬜ | Phase 5 |
 
+## Core marketplace (owner, merchant, customer) ✅
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Owner console: stores and applications, customers (suspend), product moderation, categories, orders (override, refund, cancel), commissions and settlements, coupons, homepage CMS, support tickets, reviews and returns, admin staff and permissions, settings and AI switches, audit log | ✅ | `src/pages/admin/AdminConsole.tsx`; `test/marketplace.test.ts`; browser tour (14 sections, 0 errors, desktop and mobile) |
+| Merchant hub: catalogue editor (photo upload, options, discount, stock, stock history), orders, returns, reviews and replies, store coupons, team, payouts and settlements, store settings, support | ✅ | `src/pages/merchant/StoreOps.tsx`; browser tour (12 tabs) |
+| Customer: profile, addresses, wishlists (shareable), returns, reviews, notifications, support; occasions, favourites, cart, checkout and tracking | ✅ | `src/pages/account/AccountPanels.tsx`; browser tour (9 tabs) |
+| Onboarding: apply → owner approves → merchant hub | ✅ | `e2e/marketplace-flow.mjs` |
+| Required journey: approval → publish → purchase → fulfilment → tracking → commission → **API restart** → data intact → cross-store access refused | ✅ | `e2e/marketplace-flow.mjs`: 23/23 (also in CI) |
+| Fixes found by tests: checkout delivery slots now use Saudi time on any device; a cross-store order lookup returned 500 instead of 404; the Sell form lost contact details when signing in on the page | ✅ | Regression tests added |
+
 ## Phase 4 — AI ⬜
 Gift Intelligence concierge, Celebration Architect, natural-language discovery, LAMMA Moment, group gifting (planning and invites), occasion calendar reminders. Every output is validated by the commerce engine.
 
@@ -76,6 +87,9 @@ Pen test, Vite 6+ upgrade, accessibility audit, load test, observability, stagin
 | 2026-11-30 | API after Phase 2–3 slice | 69 / 69 ✓ |
 | 2026-11-30 | Browser: API journey (23 checks) and sandbox payment journey (7 checks) | ✓ |
 | 2026-11-30 | Offline demo smoke (27 routes × 2 viewports) | ✓ 0 errors |
+| 2026-12-01 | API (Vitest, real Postgres) | 81 / 81 ✓ (3 consecutive runs) |
+| 2026-12-01 | Browser: marketplace journey with API restart (23), customer/merchant/admin journey desktop and mobile (23 each), sandbox payments (7) | ✓ |
+| 2026-12-01 | Offline demo smoke | ✓ 0 errors |
 
 ## Blockers / decisions needed from the owner
 

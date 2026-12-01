@@ -12,6 +12,7 @@ import { Button, cx, DemoTag } from '../components/ui'
 import { STATUS_LABEL } from './Order'
 import { apiMode } from '../lib/api'
 import { Login } from './Account'
+import { StoreOps } from './merchant/StoreOps'
 
 const NEXT_ACTION: Partial<Record<SubStatus, { ar: string; en: string }>> = {
   placed: { ar: 'قبول الطلب', en: 'Accept order' },
@@ -47,7 +48,7 @@ function Hub() {
   const { merchantSession, setMerchantSession, orders, advance, overrides, setOverride, showToast, user } = useStore()
   const fixedStore = apiMode && user?.role === 'merchant' ? user.merchantId ?? undefined : undefined
   const m = merchantById(fixedStore ?? merchantSession) ?? MERCHANTS[0]
-  const [tab, setTab] = useState<'overview' | 'orders' | 'products' | 'analytics'>('overview')
+  const [tab, setTab] = useState<string>('overview')
   const [filter, setFilter] = useState<'active' | 'all' | 'delivered'>('active')
   // API mode: include the store's switched-off products so they can be re-activated.
   const products = (apiMode ? CATALOG.filter((p) => !p.hidden) : PRODUCTS).filter((p) => p.merchant === m.id)
@@ -75,12 +76,24 @@ function Hub() {
     showToast(tx('تم تحديث الحالة — تظهر للعميل فوراً', 'Status updated — customer sees it instantly'))
   }
 
-  const nav = [
+  type NavEntry = readonly [string, (typeof I)['home'], string]
+  const nav: NavEntry[] = [
     ['overview', I.home, tx('نظرة عامة', 'Overview')],
     ['orders', I.box, tx('الطلبات', 'Orders')],
     ['products', I.grid, tx('المنتجات والمخزون', 'Products & stock')],
     ['analytics', I.chart, tx('التحليلات', 'Analytics')],
-  ] as const
+    // Live API: full store operations
+    ...(apiMode ? [
+      ['catalog', I.edit, tx('كتالوج المنتجات', 'Product catalogue')],
+      ['returns', I.refresh, tx('الإرجاع', 'Returns')],
+      ['reviews', I.star, tx('التقييمات', 'Reviews')],
+      ['promos', I.gift, tx('الحملات والكوبونات', 'Campaigns & coupons')],
+      ['team', I.user, tx('الفريق', 'Team')],
+      ['finance', I.card, tx('المستحقات والتسويات', 'Payouts & settlements')],
+      ['settings', I.store, tx('إعدادات المتجر', 'Store settings')],
+      ['support', I.clock, tx('الدعم', 'Support')],
+    ] as NavEntry[] : []),
+  ]
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-24 pt-6 md:px-8">
@@ -254,6 +267,7 @@ function Hub() {
                   </div>
                 </div>
               )}
+              {apiMode && <StoreOps tab={tab} merchantId={m.id} />}
             </motion.div>
           </AnimatePresence>
         </div>

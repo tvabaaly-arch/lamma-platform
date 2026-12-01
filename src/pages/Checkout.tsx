@@ -12,7 +12,7 @@ import { LogoMark } from '../components/Logo'
 import { I } from '../components/Icons'
 import { variantText } from '../components/Layout'
 import { Button, cx, Empty } from '../components/ui'
-import { SLOTS, DEMO_PROMOS } from '../lib/model'
+import { SLOTS, DEMO_PROMOS, riyadhDate, slotBookable } from '../lib/model'
 import { api, apiMode, ApiError } from '../lib/api'
 import { Login } from './Account'
 
@@ -36,8 +36,9 @@ export default function Checkout() {
   const [r, setR] = useState({ name: '', phone: '', city: storeCity as CityId, district: '', address: '' })
   const [sender, setSender] = useState(user?.name ?? '')
   const maxLead = Math.max(0, ...cart.map((c) => productById(c.productId)?.leadHours ?? 0))
-  const days = useMemo(() => Array.from({ length: 10 }).map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d }), [])
-  const slotOk = (d: Date, s: (typeof SLOTS)[0]) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), s.start + 4).getTime() - Date.now() >= maxLead * 3600e3
+  // Days and slots follow Saudi time (the store's clock), not the device's time zone.
+  const days = useMemo(() => Array.from({ length: 10 }).map((_, i) => parseLocal(riyadhDate(i))), [])
+  const slotOk = (d: Date, s: (typeof SLOTS)[0]) => slotBookable(isoLocal(d), s.start, maxLead)
   const firstDay = days.find((d) => SLOTS.some((s) => slotOk(d, s))) ?? days[days.length - 1]
   const [day, setDay] = useState(isoLocal(firstDay))
   const [slot, setSlot] = useState(SLOTS.find((s) => slotOk(firstDay, s))?.id ?? SLOTS[2].id)

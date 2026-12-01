@@ -239,3 +239,24 @@ Once an admin approves, the applicant's next token refresh carries `role: "merch
 
 - `GET /static/products/<name>.webp` serves the product photography bundled with the web app.
 - `GET /uploads/...` serves merchant uploads.
+
+## Marketplace operations (owner console, store operations, customer features)
+
+All endpoints are permission-checked (see `server/src/lib/permissions.ts`), and every privileged change is written to the audit log.
+
+| Area | Endpoints |
+| --- | --- |
+| Public | `GET /settings/public` (features and AI flags; `ai.simulated: true`) · `GET /cms` (live homepage blocks) · `GET /products/:id/reviews` · `GET /wishlists/shared/:token` |
+| Notifications | `GET /me/notifications` (`unread`, items) · `POST /me/notifications/read { ids? }` |
+| Reviews | `POST /orders/:id/reviews { productId, rating, body }` (buyer, after delivery, once per product) · `GET /me/reviews` · store: `GET /merchant/reviews`, `POST /merchant/reviews/:id/reply` · owner: `GET/PATCH /admin/reviews` |
+| Returns | `POST /orders/:id/returns { merchantId, reason, details? }` (delivered, within `features.returnWindowDays`) · `GET /me/returns` · store: `GET /merchant/returns`, `POST /merchant/returns/:id/resolve { decision, note?, amount? }` (approve → automatic refund) · owner: `GET /admin/returns`, `POST /admin/returns/:id/resolve` |
+| Wishlists | `GET/POST /me/wishlists` · `PATCH /me/wishlists/:id { name?, isPublic? }` · `PUT/DELETE /me/wishlists/:id/items/:productId` |
+| Support | `POST/GET /support/tickets` · `GET /support/tickets/:id` · `POST /support/tickets/:id/messages` · owner: `GET /admin/tickets`, `GET /admin/tickets/:id` (internal notes included), `POST /admin/tickets/:id/messages { body, internal }`, `PATCH /admin/tickets/:id { status?, priority? }` |
+| Store coupons | `GET /merchant/promos` · `PUT /merchant/promos/:code` (applies only to that store's items, funded by the store and deducted at settlement) |
+| Store finance | `GET /merchant/finance` (unsettled balance and statements) |
+| Customers | `GET /admin/customers?q=` (orders, spend) · `POST /admin/users/:id/block { reason }` (no sign-in or ordering; sessions revoked) · `POST /admin/users/:id/unblock` |
+| Moderation | `GET /admin/products?state=live\|inactive\|blocked&q=` · `POST /admin/products/:id/block { reason }` · `POST /admin/products/:id/unblock` · `GET /admin/categories` · `PATCH /admin/categories/:id { name?, blurb?, sort?, active? }` |
+| Finance | `GET /admin/finance/summary` · `GET /admin/settlements` · `GET /admin/settlements/preview?merchant=&until=` · `POST /admin/settlements { merchantId, until }` · `POST /admin/settlements/:id/approve` · `POST /admin/settlements/:id/pay { reference }`. Net payout = items + delivery − commission − refunds − store-funded discounts. Each order part is settled at most once |
+| CMS | `GET/POST /admin/cms` · `PATCH /admin/cms/:id` (announcement, banner or hero; internal links only; optional schedule) |
+| Settings | `GET /admin/settings` · `PUT /admin/settings/general` · `PUT /admin/settings/features` · `PUT /admin/settings/ai` (switch the Gift Finder / Celebration Builder off, cap the budget) |
+| Staff | `GET /admin/permissions` (matrix) · `GET /admin/users?role=admin` · `PATCH /admin/users/:id { role, adminRole }` |

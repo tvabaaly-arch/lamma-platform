@@ -125,6 +125,9 @@ export const merchantRoutes = new Hono<AppEnv>()
     return c.json({ items: await orders.loadOrders(ids.map((r) => r.id), 'merchant', mid(c)) })
   })
   .get('/orders/:id', can('orders.read'), async (c) => {
+    // Only orders that contain a part for this store exist from the store's point of view.
+    const [part] = await db.select({ id: schema.subOrders.id }).from(schema.subOrders).where(and(eq(schema.subOrders.orderId, c.req.param('id')), eq(schema.subOrders.merchantId, mid(c))))
+    if (!part) throw E.notFound('order')
     const o = await orders.loadOrder(c.req.param('id'), 'merchant', mid(c))
     if (!o || !Object.keys(o.sub).length) throw E.notFound('order')
     return c.json({ order: o })

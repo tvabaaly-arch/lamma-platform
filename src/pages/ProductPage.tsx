@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CATEGORIES, CITIES, OCCASIONS, PRODUCTS, REVIEW_POOL, merchantById, productById, productCities } from '../data/catalog'
+import { apiMode } from '../lib/api'
+import { VerifiedReviews, AddToWishlist } from '../components/LiveExtras'
 import { useI18n } from '../lib/i18n'
 import { useStore, unitPrice, defaultVariant, isAvailable, stockOf } from '../lib/store'
 import { ProductArt } from '../components/ProductArt'
@@ -146,6 +148,7 @@ export default function ProductPage() {
               <QtyStepper value={qty} onChange={(n) => setQty(Math.max(1, Math.min(Math.max(1, stock), n)))} />
               <Button size="lg" className="flex-1" disabled={!avail || !deliverable} onClick={() => add(false)}><I.bag size={18} />{avail ? tx('أضف للسلة', 'Add to cart') : tx('نفدت الكمية', 'Sold out')}</Button>
             </div>
+            <div className="mt-3"><AddToWishlist productId={p.id} /></div>
             <Button variant="outline" size="lg" className="mt-3 w-full" disabled={!avail || !deliverable} onClick={() => add(true)}>{tx('اشترِ الآن', 'Buy now')} · {money(price * qty)}</Button>
             {avail && stock <= 8 && <p className="mt-3 text-center text-xs text-cocoa">{tx(`باقي ${stock} قطع فقط في المخزون`, `Only ${stock} left in stock`)}</p>}
             <p className="mt-6 text-center text-[12px] text-ink/50">{tx('كرت تهنئة مجاني · مفاجأة رقمية · دفع تجريبي آمن', 'Free greeting card · Digital surprise · Simulated checkout')}</p>
@@ -177,7 +180,8 @@ export default function ProductPage() {
               <li>• {tx('يُحفظ في مكان بارد وبعيد عن الشمس المباشرة.', 'Keep cool and away from direct sunlight.')}</li>
             </ul>
           )}
-          {tab === 'reviews' && (
+          {tab === 'reviews' && apiMode && <VerifiedReviews productId={p.id} />}
+          {tab === 'reviews' && !apiMode && (
             <ul className="space-y-4">
               {reviews.map((r, i) => (
                 <li key={i} className="rounded-3xl bg-white p-5 shadow-soft">

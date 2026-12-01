@@ -19,7 +19,7 @@ export const publicUser = (u: UserRow) => ({
 })
 
 export async function requestOtp(phone: string) {
-  hit(`otp:phone30s:${phone}`, 1, 30e3)
+  hit(`otp:phone30s:${phone}`, 1, config.OTP_RESEND_SECONDS * 1000)
   hit(`otp:phone1h:${phone}`, 6, 3600e3)
   const code = config.OTP_DEV_CODE ?? randomDigits(4)
   await db.insert(schema.otpCodes).values({ phone, codeHash: hmac(`${phone}:${code}`), expiresAt: new Date(Date.now() + OTP_TTL_MS) })

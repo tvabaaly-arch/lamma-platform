@@ -21,6 +21,8 @@ beforeAll(async () => {
   reem = await login(phoneOf('reem')); najd = await login(phoneOf('najd'))
 })
 afterAll(async () => { await sql.end() })
+/** Notifications are written just after the response (fire-and-forget) — poll briefly. */
+async function eventually(check: () => Promise<boolean>, ms = 2000) { const end = Date.now() + ms; while (Date.now() < end) { if (await check()) return true; await new Promise((r) => setTimeout(r, 50)) } return check() }
 const deliver = async (id: string, token: string) => { for (const to of ['accepted', 'preparing', 'ready', 'out', 'delivered']) expect((await post(`/merchant/orders/${id}/status`, { to }, { token })).status).toBe(200) }
 
 describe('owner → merchant → customer journey', () => {
@@ -50,10 +52,11 @@ describe('owner → merchant → customer journey', () => {
     orderId = r.body.order.id
     expect(r.body.order.totals.subtotal).toBe(200)
     await post(`/orders/${orderId}/pay`, {}, { token: customer.accessToken })
-    expect((await get('/me/notifications', { token: merchant.accessToken })).body.items.some((n: any) => n.type === 'store.new_order')).toBe(true)
+    expect(await eventually(async () => (await get('/me/notifications', { token: merchant.accessToken })).body.items.some((n: any) => n.type === 'store.new_order'))).toBe(true)
     await deliver(orderId, merchant.accessToken)
     const o = (await get(`/orders/${orderId}`, { token: customer.accessToken })).body.order
     expect(o.status).toBe('delivered')
+    await eventually(async () => (await get('/me/notifications', { token: customer.accessToken })).body.items.some((n: any) => n.type === 'order.delivered'))
     const inbox = (await get('/me/notifications', { token: customer.accessToken })).body
     expect(inbox.items.map((n: any) => n.type)).toEqual(expect.arrayContaining(['order.paid', 'order.accepted', 'order.out', 'order.delivered']))
     expect(inbox.unread).toBeGreaterThan(0)
@@ -218,5 +221,12 @@ describe('support, wishlists, admin controls', () => {
     const fulfil = await login(DEMO.reemFulfilment.phone)
     expect((await get('/merchant/promos', { token: fulfil.accessToken })).status).toBe(403)
     expect((await get('/merchant/finance', { token: fulfil.accessToken })).status).toBe(403)
+  })
+})
+
+describe('cross-store order access', () => {
+  it('another store gets 404 (not an error) for an order it is not part of', async () => {
+    expect((await get(`/merchant/orders/${orderId}`, { token: najd.accessToken })).status).toBe(404)
+    expect((await get(`/merchant/orders/${orderId}`, { token: merchant.accessToken })).status).toBe(200)
   })
 })

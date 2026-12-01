@@ -74,6 +74,22 @@ const put = <T>(p: string, body: unknown = {}, o: Opts = {}) => request<T>('PUT'
 const patch = <T>(p: string, body: unknown = {}, o: Opts = {}) => request<T>('PATCH', p, { ...o, body })
 const del = <T>(p: string, o?: Opts) => request<T>('DELETE', p, o)
 
+/** Upload a product photo (JPG/PNG/WebP ≤ 5 MB). Returns its public URL. */
+export async function uploadImage(file: File, merchantId?: string): Promise<string> {
+  const go = () => {
+    const fd = new FormData(); fd.append('file', file)
+    const headers: Record<string, string> = {}
+    if (session) headers.authorization = `Bearer ${session.accessToken}`
+    if (merchantId) headers['x-merchant-id'] = merchantId
+    return fetch(`${API_URL}/api/v1/uploads`, { method: 'POST', headers, body: fd })
+  }
+  let res = await go()
+  if (res.status === 401 && session && (await tryRefresh())) res = await go()
+  const data = await res.json().catch(() => null)
+  if (!res.ok) { const e = data?.error ?? {}; throw new ApiError(res.status, e.code ?? 'error', e.message ?? 'Upload failed', e.messageAr ?? 'تعذر رفع الصورة', e.details) }
+  return data.url as string
+}
+
 export type PaymentStart = { provider: string; demo: boolean; test: boolean; paymentId: string; kind: 'confirm' | 'redirect'; url?: string }
 
 /** Where a hosted payment page sends the customer back (the order id is appended by the API). */

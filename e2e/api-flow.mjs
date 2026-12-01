@@ -92,8 +92,9 @@ ok(await r.isVisible('text=الرابط غير صالح'), 'a wrong token is rej
 const a = await page('admin')
 await quickLogin(a, 'مدير المنصة')
 await a.goto(base + '#/dashboard/admin'); await a.waitForTimeout(2000)
-ok(await a.isVisible('text=لوحة الإدارة'), 'admin console opens for the admin')
+ok(await a.isVisible('text=لوحة المالك'), 'owner console opens for the admin')
 await shot(a, '7-admin')
+await a.click('nav[aria-label=sections] button:has-text("المتاجر والطلبات")'); await a.waitForTimeout(1500)
 const approve = await a.$('tr:has-text("قمرية") button:has-text("اعتماد")')
 ok(!!approve, 'pending store shows an approve button')
 if (approve) { await approve.click(); await a.waitForTimeout(2000) }

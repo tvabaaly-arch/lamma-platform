@@ -78,6 +78,16 @@ export const SLOTS = [
 ]
 export type SlotId = (typeof SLOTS)[number]['id']
 
+/* Delivery times are Saudi time (UTC+3, no daylight saving) whatever the device's time zone. */
+const RIYADH_MS = 3 * 3600e3
+/** YYYY-MM-DD in Riyadh, `addDays` from today. */
+export const riyadhDate = (addDays = 0, now = Date.now()) => new Date(now + RIYADH_MS + addDays * 86400e3).toISOString().slice(0, 10)
+/** Is a slot on `dateIso` still bookable for a cart needing `leadHours`? Same rule as the API. */
+export function slotBookable(dateIso: string, slotStart: number, leadHours: number, now = Date.now()) {
+  const [y, m, d] = dateIso.split('-').map(Number)
+  return Date.UTC(y, m - 1, d, slotStart + 4) - RIYADH_MS - now >= leadHours * 3600e3
+}
+
 export const PAYMENT_METHODS = ['mada', 'apple', 'stc', 'tabby'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
